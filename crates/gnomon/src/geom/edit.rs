@@ -184,11 +184,7 @@ pub fn fillet(c1: &Curve2, pick1: Vec2, c2: &Curve2, pick2: Vec2, r: f64, tol: f
             let db = b.p.dist(pick1) + b.p.dist(pick2);
             da.partial_cmp(&db).unwrap()
         })?;
-        return Some(Corner {
-            first: keep_side(c1, ext_param(c1, h.p), tp1),
-            second: keep_side(c2, ext_param(c2, h.p), tp2),
-            joint: None,
-        });
+        return Some(Corner { first: keep_side(c1, ext_param(c1, h.p), tp1), second: keep_side(c2, ext_param(c2, h.p), tp2), joint: None });
     }
     // Candidate centres: intersections of the ±r offsets of both curves (extended).
     let offs = |c: &Curve2| -> Vec<Curve2> {
@@ -204,6 +200,8 @@ pub fn fillet(c1: &Curve2, pick1: Vec2, c2: &Curve2, pick2: Vec2, r: f64, tol: f
             _ => vec![],
         }
     };
+    let corner = intersect_ext(c1, c2, true, true, tol).into_iter().map(|h| h.p).min_by(|a, b| (a.dist(pick1) + a.dist(pick2)).partial_cmp(&(b.dist(pick1) + b.dist(pick2))).unwrap());
+    let (tp1, tp2) = (keep_param(c1, corner, tp1), keep_param(c2, corner, tp2));
     let mut best: Option<(f64, Corner)> = None;
     for o1 in offs(c1) {
         for o2 in offs(c2) {
@@ -255,6 +253,22 @@ pub fn fillet(c1: &Curve2, pick1: Vec2, c2: &Curve2, pick2: Vec2, r: f64, tol: f
     best.map(|b| b.1)
 }
 
+/// For a line meeting a corner at `x`: a parameter on the picked side of the corner, far beyond
+/// it, so the kept part is chosen by the side of the corner the pick lies on (as AutoCAD does)
+/// rather than by the side of the cut point. Arcs keep the pick parameter.
+fn keep_param(c: &Curve2, corner: Option<Vec2>, tp: f64) -> f64 {
+    let (Curve2::Line(l), Some(x)) = (c, corner) else { return tp };
+    let tx = l.project(x);
+    let side = if (tp - tx).abs() > 1e-12 {
+        (tp - tx).signum()
+    } else if tx > 0.5 {
+        -1.0
+    } else {
+        1.0
+    };
+    tx + side * 1e9
+}
+
 fn keep_side_is_before(t: f64, keep_t: f64) -> bool {
     keep_t < t
 }
@@ -275,8 +289,8 @@ pub fn chamfer(c1: &Curve2, pick1: Vec2, c2: &Curve2, pick2: Vec2, d1: f64, d2: 
     let u2 = if u2.len2() == 0.0 { (l2.at(if tx2 > 0.5 { 0.0 } else { 1.0 }) - x).norm() } else { u2 };
     let q1 = x + u1 * d1;
     let q2 = x + u2 * d2;
-    let first = keep_side(c1, l1.project(q1), tp1);
-    let second = keep_side(c2, l2.project(q2), tp2);
+    let first = keep_side(c1, l1.project(q1), keep_param(c1, Some(x), tp1));
+    let second = keep_side(c2, l2.project(q2), keep_param(c2, Some(x), tp2));
     let joint = if q1.approx_eq(q2, tol) { None } else { Some(Curve2::Line(Line2::new(q1, q2))) };
     Some(Corner { first, second, joint })
 }
@@ -618,5 +632,21 @@ mod tests {
         let bc = break_between(&c, v2(1.0, 0.0), v2(0.0, 1.0));
         // Removes the CCW quarter from (1,0) to (0,1): three quarters remain.
         assert!((bc[0].len() - 1.5 * PI).abs() < 1e-12);
+    }
+
+    #[test]
+    fn fillet_keeps_the_side_of_the_corner_that_was_picked() {
+        let v = Curve2::Line(Line2::new(v2(30.0, 62.0), v2(30.0, 70.0)));
+        let h = Curve2::Line(Line2::new(v2(30.0, 70.0), v2(90.0, 70.0)));
+        // Picks at the tangent point and between it and the corner keep the far parts.
+        for pick in [v2(30.0, 66.0), v2(30.0, 69.0), v2(30.0, 63.0)] {
+            let c = fillet(&v, pick, &h, v2(60.0, 70.0), 4.0, 1e-9).unwrap();
+            let Some(Curve2::Arc(a)) = c.joint else { panic!() };
+            assert!(a.c.approx_eq(v2(34.0, 66.0), 1e-9), "pick {pick:?}: centre {:?}", a.c);
+            assert!((a.len() - 2.0 * std::f64::consts::PI).abs() < 1e-9);
+            assert!(c.first.start().approx_eq(v2(30.0, 62.0), 1e-9) && c.first.end().approx_eq(v2(30.0, 66.0), 1e-9));
+        }
+        let c = chamfer(&v, v2(30.0, 69.0), &h, v2(31.0, 70.0), 2.0, 2.0, 1e-9).unwrap();
+        assert!(c.first.end().approx_eq(v2(30.0, 68.0), 1e-9) && c.second.start().approx_eq(v2(32.0, 70.0), 1e-9));
     }
 }

@@ -15,11 +15,7 @@ pub const BULGE_EPS: f64 = 1e-12;
 
 impl Seg {
     pub fn from_bulge(p0: Vec2, p1: Vec2, bulge: f64) -> Seg {
-        if bulge.abs() < BULGE_EPS || p0.approx_eq(p1, 1e-15) {
-            Seg::Line(Line2::new(p0, p1))
-        } else {
-            Seg::Arc(Arc2::from_bulge(p0, p1, bulge))
-        }
+        if bulge.abs() < BULGE_EPS || p0.approx_eq(p1, 1e-15) { Seg::Line(Line2::new(p0, p1)) } else { Seg::Arc(Arc2::from_bulge(p0, p1, bulge)) }
     }
     pub fn start(&self) -> Vec2 {
         match self {
@@ -310,10 +306,7 @@ impl Polyline2 {
             }
         }
         let flip = x.is_mirroring();
-        Some(Polyline2 {
-            verts: self.verts.iter().map(|v| PVert { p: x.apply(v.p), bulge: if flip { -v.bulge } else { v.bulge } }).collect(),
-            closed: self.closed,
-        })
+        Some(Polyline2 { verts: self.verts.iter().map(|v| PVert { p: x.apply(v.p), bulge: if flip { -v.bulge } else { v.bulge } }).collect(), closed: self.closed })
     }
     /// Winding number of the closed polyline around `p` (exact for arcs).
     ///

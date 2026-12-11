@@ -125,6 +125,30 @@ fn in_range(t: f64, r: (f64, f64), slack: f64) -> bool {
 }
 
 /// Wrap a parameter of an extended arc/ellipse into the considered range.
+/// The parameter period of a piece that closes on itself (a full circle or ellipse).
+fn closed_period(p: &Piece) -> Option<f64> {
+    match p {
+        Piece::Arc(a) if a.sweep.abs() >= TAU - 1e-12 => Some(1.0),
+        Piece::Ellipse(e) if e.sweep.abs() >= TAU - 1e-12 => Some(1.0),
+        _ => None,
+    }
+}
+
+/// Shortest parameter difference, cyclic when the piece is closed.
+fn cyc(d: f64, period: Option<f64>) -> f64 {
+    match period {
+        Some(p) => d - (d / p).round() * p,
+        None => d,
+    }
+}
+
+fn wrap01(t: f64, period: Option<f64>) -> f64 {
+    match period {
+        Some(p) => t.rem_euclid(p),
+        None => t,
+    }
+}
+
 fn wrap_param(t: f64, piece: &Piece, ext: bool) -> f64 {
     let period = match piece {
         Piece::Arc(a) => TAU / a.sweep.abs(),
@@ -339,10 +363,7 @@ fn numeric(a: &Piece, b: &Piece, ext_a: bool, ext_b: bool, tol: f64) -> Vec<(f64
             }
             if cand.is_none() {
                 // Near-touch: closest approach of the two chords.
-                let opts = [
-                    (0.0, lb.closest(la.a)),
-                    (1.0, lb.closest(la.b)),
-                ];
+                let opts = [(0.0, lb.closest(la.a)), (1.0, lb.closest(la.b))];
                 for (s, (t, q)) in opts {
                     if la.at(s).dist(q) < near {
                         cand = Some((s, t));
@@ -374,17 +395,14 @@ fn numeric(a: &Piece, b: &Piece, ext_a: bool, ext_b: bool, tol: f64) -> Vec<(f64
                 if out.iter().any(|&(uu, _)| a.at(uu).dist(p) <= tol.max(size * 1e-10)) {
                     continue;
                 }
-                // Parameters must also be close, so the seam of a closed curve is never averaged.
+                // Parameters must also be close (across the seam of a closed curve, cyclically).
+                let (pa, pb) = (closed_period(a), closed_period(b));
                 let band_mate = out.iter_mut().find(|(uu, vv)| {
-                    tangent
-                        && (*uu - u).abs() < 0.05
-                        && (*vv - v).abs() < 0.05
-                        && a.at(*uu).dist(p) <= band
-                        && a.deriv(*uu).norm().cross(b.deriv(*vv).norm()).abs() < 1e-3
+                    tangent && cyc(u - *uu, pa).abs() < 0.05 && cyc(v - *vv, pb).abs() < 0.05 && a.at(*uu).dist(p) <= band && a.deriv(*uu).norm().cross(b.deriv(*vv).norm()).abs() < 1e-3
                 });
                 match band_mate {
                     // Keep the midpoint of the touching band.
-                    Some(prev) => *prev = (0.5 * (prev.0 + u), 0.5 * (prev.1 + v)),
+                    Some(prev) => *prev = (wrap01(prev.0 + 0.5 * cyc(u - prev.0, pa), pa), wrap01(prev.1 + 0.5 * cyc(v - prev.1, pb), pb)),
                     None => out.push((u, v)),
                 }
             }

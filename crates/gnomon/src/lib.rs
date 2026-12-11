@@ -11,8 +11,10 @@
 //!   plotting model space and paper-space layouts.
 //! - [`io`]: SVG and PDF plot output, and drawing interchange formats.
 
+pub mod cmd;
 pub mod geom;
 pub mod io;
 pub mod math;
 pub mod model;
 pub mod render;
+pub mod samples;

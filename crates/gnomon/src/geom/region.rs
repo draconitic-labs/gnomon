@@ -213,14 +213,7 @@ impl Region {
                     let p = s.at(t);
                     let d = s.deriv(t);
                     let (x, y, dx, dy) = (p.x, p.y, d.x, d.y);
-                    [
-                        0.5 * (x * dy - y * dx),
-                        0.5 * x * x * dy,
-                        -0.5 * y * y * dx,
-                        -y * y * y * dx / 3.0,
-                        x * x * x * dy / 3.0,
-                        0.5 * x * x * y * dy,
-                    ]
+                    [0.5 * (x * dy - y * dx), 0.5 * x * x * dy, -0.5 * y * y * dx, -y * y * y * dx / 3.0, x * x * x * dy / 3.0, 0.5 * x * x * y * dy]
                 };
                 let mut acc = [0.0; 6];
                 for (k, slot) in acc.iter_mut().enumerate() {
@@ -495,21 +488,10 @@ pub fn boundary_at(curves: &[Curve2], p: Vec2, tol: f64) -> Option<Region> {
     }
     let polys: Vec<Polyline2> = cycles.iter().map(|c| Polyline2::from_segs(c, true)).collect();
     // The smallest positive cycle containing p is the outer boundary.
-    let outer = polys
-        .iter()
-        .enumerate()
-        .filter(|(_, pl)| pl.area() > 0.0 && pl.contains(p))
-        .min_by(|a, b| a.1.area().partial_cmp(&b.1.area()).unwrap())
-        .map(|(i, _)| i)?;
+    let outer = polys.iter().enumerate().filter(|(_, pl)| pl.area() > 0.0 && pl.contains(p)).min_by(|a, b| a.1.area().partial_cmp(&b.1.area()).unwrap()).map(|(i, _)| i)?;
     let outer_pl = &polys[outer];
-    let smallest_containing = |q: Vec2| -> Option<usize> {
-        polys
-            .iter()
-            .enumerate()
-            .filter(|(_, pl)| pl.area() > 0.0 && pl.contains(q))
-            .min_by(|a, b| a.1.area().partial_cmp(&b.1.area()).unwrap())
-            .map(|(i, _)| i)
-    };
+    let smallest_containing =
+        |q: Vec2| -> Option<usize> { polys.iter().enumerate().filter(|(_, pl)| pl.area() > 0.0 && pl.contains(q)).min_by(|a, b| a.1.area().partial_cmp(&b.1.area()).unwrap()).map(|(i, _)| i) };
     let mut loops = vec![outer_pl.clone()];
     for (i, pl) in polys.iter().enumerate() {
         if pl.area() >= 0.0 || i == outer {
@@ -641,7 +623,7 @@ mod tests {
             l((10.0, 10.0), (0.0, 10.0)),
             l((0.0, 10.0), (0.0, 0.0)),
             Curve2::Arc(super::super::prim::Arc2::circle(v2(5.0, 5.0), 2.0)),
-            l((7.0, -1.0), (11.0, 3.0)), // cuts the lower-right corner
+            l((7.0, -1.0), (11.0, 3.0)),   // cuts the lower-right corner
             l((20.0, 20.0), (25.0, 20.0)), // dangling, ignored
         ];
         let r = boundary_at(&curves, v2(2.0, 2.0), 1e-9).unwrap();

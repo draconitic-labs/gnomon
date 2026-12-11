@@ -160,18 +160,14 @@ pub fn orient3d(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> f64 {
     let adxbdy = adx * bdy;
     let bdxady = bdx * ady;
     let det = adz * (bdxcdy - cdxbdy) + bdz * (cdxady - adxcdy) + cdz * (adxbdy - bdxady);
-    let permanent = (bdxcdy.abs() + cdxbdy.abs()) * adz.abs()
-        + (cdxady.abs() + adxcdy.abs()) * bdz.abs()
-        + (adxbdy.abs() + bdxady.abs()) * cdz.abs();
+    let permanent = (bdxcdy.abs() + cdxbdy.abs()) * adz.abs() + (cdxady.abs() + adxcdy.abs()) * bdz.abs() + (adxbdy.abs() + bdxady.abs()) * cdz.abs();
     if det.abs() > O3D_BOUND * permanent {
         return det;
     }
     let ad = [diff(a.x, d.x), diff(a.y, d.y), diff(a.z, d.z)];
     let bd = [diff(b.x, d.x), diff(b.y, d.y), diff(b.z, d.z)];
     let cd = [diff(c.x, d.x), diff(c.y, d.y), diff(c.z, d.z)];
-    let minor = |p: &[Vec<f64>; 3], q: &[Vec<f64>; 3]| {
-        expansion_sum(&expansion_product(&p[0], &q[1]), &neg(&expansion_product(&p[1], &q[0])))
-    };
+    let minor = |p: &[Vec<f64>; 3], q: &[Vec<f64>; 3]| expansion_sum(&expansion_product(&p[0], &q[1]), &neg(&expansion_product(&p[1], &q[0])));
     let t1 = expansion_product(&ad[2], &minor(&bd, &cd));
     let t2 = expansion_product(&bd[2], &minor(&cd, &ad));
     let t3 = expansion_product(&cd[2], &minor(&ad, &bd));
@@ -188,9 +184,7 @@ pub fn incircle(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> f64 {
     let blift = bdx * bdx + bdy * bdy;
     let clift = cdx * cdx + cdy * cdy;
     let det = alift * (bdx * cdy - cdx * bdy) + blift * (cdx * ady - adx * cdy) + clift * (adx * bdy - bdx * ady);
-    let permanent = alift * ((bdx * cdy).abs() + (cdx * bdy).abs())
-        + blift * ((cdx * ady).abs() + (adx * cdy).abs())
-        + clift * ((adx * bdy).abs() + (bdx * ady).abs());
+    let permanent = alift * ((bdx * cdy).abs() + (cdx * bdy).abs()) + blift * ((cdx * ady).abs() + (adx * cdy).abs()) + clift * ((adx * bdy).abs() + (bdx * ady).abs());
     if det.abs() > (10.0 + 96.0 * EPSILON) * EPSILON * permanent {
         return det;
     }
@@ -198,9 +192,7 @@ pub fn incircle(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> f64 {
     let bd = [diff(b.x, d.x), diff(b.y, d.y)];
     let cd = [diff(c.x, d.x), diff(c.y, d.y)];
     let lift = |p: &[Vec<f64>; 2]| expansion_sum(&expansion_product(&p[0], &p[0]), &expansion_product(&p[1], &p[1]));
-    let minor = |p: &[Vec<f64>; 2], q: &[Vec<f64>; 2]| {
-        expansion_sum(&expansion_product(&p[0], &q[1]), &neg(&expansion_product(&p[1], &q[0])))
-    };
+    let minor = |p: &[Vec<f64>; 2], q: &[Vec<f64>; 2]| expansion_sum(&expansion_product(&p[0], &q[1]), &neg(&expansion_product(&p[1], &q[0])));
     let t1 = expansion_product(&lift(&ad), &minor(&bd, &cd));
     let t2 = expansion_product(&lift(&bd), &minor(&cd, &ad));
     let t3 = expansion_product(&lift(&cd), &minor(&ad, &bd));
@@ -231,7 +223,15 @@ mod tests {
         for i in 0..64 {
             for j in 0..64 {
                 let p = v2(0.5 + (i as f64) * f64::EPSILON, 0.5 + (j as f64) * f64::EPSILON);
-                let sgn = |x: f64| if x > 0.0 { 1 } else if x < 0.0 { -1 } else { 0 };
+                let sgn = |x: f64| {
+                    if x > 0.0 {
+                        1
+                    } else if x < 0.0 {
+                        -1
+                    } else {
+                        0
+                    }
+                };
                 let o1 = sgn(orient2d(p, b, c));
                 let o2 = sgn(orient2d(b, c, p));
                 let o3 = sgn(orient2d(c, p, b));

@@ -94,14 +94,7 @@ impl Mul for Xform2 {
     /// `(m * n).apply(p) == m.apply(n.apply(p))`.
     fn mul(self, n: Xform2) -> Xform2 {
         let m = self;
-        Xform2 {
-            a: m.a * n.a + m.c * n.b,
-            b: m.b * n.a + m.d * n.b,
-            c: m.a * n.c + m.c * n.d,
-            d: m.b * n.c + m.d * n.d,
-            e: m.a * n.e + m.c * n.f + m.e,
-            f: m.b * n.e + m.d * n.f + m.f,
-        }
+        Xform2 { a: m.a * n.a + m.c * n.b, b: m.b * n.a + m.d * n.b, c: m.a * n.c + m.c * n.d, d: m.b * n.c + m.d * n.d, e: m.a * n.e + m.c * n.f + m.e, f: m.b * n.e + m.d * n.f + m.f }
     }
 }
 
@@ -173,25 +166,16 @@ impl Xform3 {
     #[inline]
     pub fn apply(&self, p: Vec3) -> Vec3 {
         let m = &self.m;
-        v3(
-            m[0][0] * p.x + m[0][1] * p.y + m[0][2] * p.z + m[0][3],
-            m[1][0] * p.x + m[1][1] * p.y + m[1][2] * p.z + m[1][3],
-            m[2][0] * p.x + m[2][1] * p.y + m[2][2] * p.z + m[2][3],
-        )
+        v3(m[0][0] * p.x + m[0][1] * p.y + m[0][2] * p.z + m[0][3], m[1][0] * p.x + m[1][1] * p.y + m[1][2] * p.z + m[1][3], m[2][0] * p.x + m[2][1] * p.y + m[2][2] * p.z + m[2][3])
     }
     #[inline]
     pub fn apply_vec(&self, p: Vec3) -> Vec3 {
         let m = &self.m;
-        v3(
-            m[0][0] * p.x + m[0][1] * p.y + m[0][2] * p.z,
-            m[1][0] * p.x + m[1][1] * p.y + m[1][2] * p.z,
-            m[2][0] * p.x + m[2][1] * p.y + m[2][2] * p.z,
-        )
+        v3(m[0][0] * p.x + m[0][1] * p.y + m[0][2] * p.z, m[1][0] * p.x + m[1][1] * p.y + m[1][2] * p.z, m[2][0] * p.x + m[2][1] * p.y + m[2][2] * p.z)
     }
     pub fn det(&self) -> f64 {
         let m = &self.m;
-        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-            + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
+        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
     }
     pub fn inverse(&self) -> Option<Xform3> {
         let m = &self.m;

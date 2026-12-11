@@ -205,10 +205,7 @@ impl Nurbs2 {
     }
 
     pub fn len(&self) -> f64 {
-        self.breakpoints()
-            .windows(2)
-            .map(|w| crate::geom::quad::integrate(|u| self.derivs(u, 1)[1].len(), w[0], w[1], 1e-12))
-            .sum()
+        self.breakpoints().windows(2).map(|w| crate::geom::quad::integrate(|u| self.derivs(u, 1)[1].len(), w[0], w[1], 1e-12)).sum()
     }
 
     /// Adaptive flattening within chord tolerance; returns (t, point) pairs with t normalized.
@@ -307,13 +304,7 @@ impl Nurbs2 {
         let mut knots = self.knots.clone();
         knots.insert(k + 1, u);
         let rational = !self.weights.is_empty();
-        Nurbs2 {
-            degree: p,
-            knots,
-            ctrl: nq.iter().map(|(q, w)| *q / *w).collect(),
-            weights: if rational { nq.iter().map(|x| x.1).collect() } else { Vec::new() },
-            fit_points: Vec::new(),
-        }
+        Nurbs2 { degree: p, knots, ctrl: nq.iter().map(|(q, w)| *q / *w).collect(), weights: if rational { nq.iter().map(|x| x.1).collect() } else { Vec::new() }, fit_points: Vec::new() }
     }
 
     /// Split at normalized parameter t into two clamped splines.
@@ -337,13 +328,8 @@ impl Nurbs2 {
             weights: if rational { s.weights[..left_n].to_vec() } else { Vec::new() },
             fit_points: Vec::new(),
         };
-        let right = Nurbs2 {
-            degree: p,
-            knots: s.knots[first..].to_vec(),
-            ctrl: s.ctrl[left_n..].to_vec(),
-            weights: if rational { s.weights[left_n..].to_vec() } else { Vec::new() },
-            fit_points: Vec::new(),
-        };
+        let right =
+            Nurbs2 { degree: p, knots: s.knots[first..].to_vec(), ctrl: s.ctrl[left_n..].to_vec(), weights: if rational { s.weights[left_n..].to_vec() } else { Vec::new() }, fit_points: Vec::new() };
         (left, right)
     }
 
@@ -452,6 +438,65 @@ impl Nurbs2 {
             put(1.0, 1, t * total, &mut a, &mut rhs);
         }
         put(ub[m - 1], 0, pts[m - 1], &mut a, &mut rhs);
+        let ctrl = solve_dense(a, rhs)?;
+        let mut s = Nurbs2::new(p, knots, ctrl, Vec::new());
+        s.fit_points = pts;
+        Some(s)
+    }
+
+    /// A spline through fit points the way AutoCAD and BricsCAD build one: cubic, chord-length
+    /// parameters, the interior knots at the fit parameters ("natural" knots) and two extra
+    /// control points fixed by the end conditions — zero second derivative at an end without a
+    /// tangent, otherwise the first derivative along the tangent with the total chord length as
+    /// its magnitude.
+    pub fn interpolate_cad(fit: &[Vec2], start_tan: Option<Vec2>, end_tan: Option<Vec2>) -> Option<Nurbs2> {
+        let mut pts: Vec<Vec2> = Vec::new();
+        for &p in fit {
+            if pts.last().is_none_or(|q: &Vec2| !q.approx_eq(p, 1e-12)) {
+                pts.push(p);
+            }
+        }
+        let m = pts.len();
+        if m < 2 {
+            return None;
+        }
+        let total: f64 = pts.windows(2).map(|w| w[0].dist(w[1])).sum();
+        let mut ub = vec![0.0; m];
+        for i in 1..m {
+            ub[i] = ub[i - 1] + pts[i].dist(pts[i - 1]) / total;
+        }
+        ub[m - 1] = 1.0;
+        let p = 3;
+        let n_ctrl = m + 2;
+        let mut knots = vec![0.0; p + 1];
+        knots.extend_from_slice(&ub[1..m - 1]);
+        knots.extend(std::iter::repeat_n(1.0, p + 1));
+        let tmp = Nurbs2::new(p, knots.clone(), vec![Vec2::ZERO; n_ctrl], Vec::new());
+        let mut a = vec![vec![0.0; n_ctrl]; n_ctrl];
+        let mut rhs = vec![Vec2::ZERO; n_ctrl];
+        let mut row = 0;
+        let mut put = |u: f64, order: usize, val: Vec2, a: &mut Vec<Vec<f64>>, rhs: &mut Vec<Vec2>| {
+            let span = tmp.find_span(u);
+            let d = tmp.basis_derivs(span, u, order);
+            for j in 0..=p {
+                a[row][span - p + j] = d[order][j];
+            }
+            rhs[row] = val;
+            row += 1;
+        };
+        put(0.0, 0, pts[0], &mut a, &mut rhs);
+        match start_tan {
+            Some(t) => put(0.0, 1, t.norm() * total, &mut a, &mut rhs),
+            None => put(0.0, 2, Vec2::ZERO, &mut a, &mut rhs),
+        }
+        for i in 1..m - 1 {
+            put(ub[i], 0, pts[i], &mut a, &mut rhs);
+        }
+        match end_tan {
+            Some(t) => put(1.0, 1, t.norm() * total, &mut a, &mut rhs),
+            None => put(1.0, 2, Vec2::ZERO, &mut a, &mut rhs),
+        }
+        put(1.0, 0, pts[m - 1], &mut a, &mut rhs);
         let ctrl = solve_dense(a, rhs)?;
         let mut s = Nurbs2::new(p, knots, ctrl, Vec::new());
         s.fit_points = pts;

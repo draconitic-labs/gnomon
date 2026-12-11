@@ -20,14 +20,7 @@ pub fn to_svg(sheet: &Sheet, background: Option<(u8, u8, u8)>) -> String {
     let (w, h) = (sheet.size.x, sheet.size.y);
     let mut s = String::new();
     let _ = writeln!(s, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
-    let _ = writeln!(
-        s,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\">",
-        num(w),
-        num(h),
-        num(w),
-        num(h)
-    );
+    let _ = writeln!(s, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\">", num(w), num(h), num(w), num(h));
     let _ = writeln!(s, "<title>gnomon plot</title>");
     if let Some(bg) = background {
         let _ = writeln!(s, "<rect width=\"{}\" height=\"{}\" fill=\"{}\"/>", num(w), num(h), hex(bg));

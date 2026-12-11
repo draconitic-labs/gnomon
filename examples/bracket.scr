@@ -1,0 +1,81 @@
+; A mounting bracket: plate with filleted corners, a slot and bolt holes,
+; centre lines, a hatched section, dimensions and an A3 sheet.
+; Run:  gnomon run examples/bracket.scr -o bracket.dxf
+;
+; Script rules (as in AutoCAD): a space or line break ends an input, a blank
+; line is Enter, and a line starting with ';' is a comment.
+
+-LAYER M Outline C white  LW 0.5  
+-LAYER M Centre C red  L CENTER  
+-LAYER M Hatch C 8  
+-LAYER M Dims C cyan  
+-LAYER M Notes C green  
+-LAYER S Outline 
+
+; Plate 120 x 80 with R10 corners.
+RECTANG F 10 0,0 120,80
+; Bolt holes and a central slot.
+CIRCLE 20,20 6
+COPY L  20,20 100,20 100,60 20,60
+
+PLINE 45,40 75,40 A @0,12 L @-30,0 A CL
+; Lightening cut-out, filleted with FILLET on its two lines.
+LINE 30,62 30,70
+
+LINE 30,70 90,70
+
+FILLET R 4 30,66 60,70
+
+; Centre lines.
+-LAYER S Centre 
+LINE 20,10 20,70
+
+LINE 100,10 100,70
+
+LINE 10,20 110,20
+
+LINE 10,60 110,60
+
+LINE 38,46 82,46
+
+; Section view to the right: a hatched rectangle 10 thick.
+-LAYER S Outline 
+RECTANG 150,0 160,80
+-LAYER S Hatch 
+HATCH P ANSI31 1 0 155,40
+
+; Dimensions.
+-LAYER S Dims 
+DIMSCALE 1
+DIMLINEAR 0,0 120,0 60,-12
+DIMLINEAR 120,0 120,80 132,40
+DIMLINEAR 20,20 100,20 60,10
+DIMBASELINE 120,0
+
+DIMLINEAR 150,0 160,0 155,-12
+DIMDIAMETER 26,20 10,32
+DIMRADIUS 2.93,2.93 -8,-6
+-LAYER S Notes 
+TEXT 0,-30 3.5 0
+BRACKET  1:1  S275 STEEL  4 HOLES %%c12
+LEADER 82,46 95,95 
+THRU SLOT R6
+
+
+; An A3 sheet with a viewport at 1:1 and a border.
+LAYOUT N Sheet A3
+LAYOUT S Sheet
+RECTANG 10,10 410,287
+RECTANG 290,10 410,40
+TEXT 295,25 5 0
+BRACKET
+TEXT 295,15 3 0
+SCALE 1:1   SHEET 1 OF 1
+MVIEW 20,50 280,277
+MSPACE
+ZOOM 1XP
+PSPACE
+SAVE R2000 bracket.dxf
+PLOT bracket.pdf
+LAYOUT S Model
+PLOT bracket-model.svg A3 Fit

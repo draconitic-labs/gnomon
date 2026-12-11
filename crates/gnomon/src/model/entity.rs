@@ -146,7 +146,9 @@ pub struct MText {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum DimKind {
     /// Rotated linear dimension; rotation 0 is horizontal, π/2 vertical.
-    Linear { rotation: f64 },
+    Linear {
+        rotation: f64,
+    },
     Aligned,
     /// Angle between two lines: (p13, p14) first line, (p15, def) second; p16 locates the arc.
     Angular,
@@ -157,7 +159,9 @@ pub enum DimKind {
     /// def the centre, p15 the point on the circle.
     Radius,
     /// def the datum origin, p13 the feature, p14 the leader end; `x` measures along x.
-    Ordinate { x: bool },
+    Ordinate {
+        x: bool,
+    },
 }
 
 /// A dimension, stored with the DXF definition points.
@@ -267,16 +271,7 @@ impl Hatch {
     pub fn new(loops: Vec<Polyline2>, pattern: &str, scale: f64, angle: f64) -> Hatch {
         let pat = Pattern::builtin(pattern);
         let solid = pattern.eq_ignore_ascii_case("SOLID");
-        Hatch {
-            loops,
-            pattern: pattern.to_uppercase(),
-            solid,
-            scale,
-            angle,
-            origin: Vec2::ZERO,
-            lines: pat.map(|p| p.lines).unwrap_or_default(),
-            elevation: 0.0,
-        }
+        Hatch { loops, pattern: pattern.to_uppercase(), solid, scale, angle, origin: Vec2::ZERO, lines: pat.map(|p| p.lines).unwrap_or_default(), elevation: 0.0 }
     }
     pub fn region(&self) -> Region {
         Region::from_loops(self.loops.clone())
@@ -359,17 +354,44 @@ pub struct Mesh3 {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum EntityKind {
-    Point { p: Vec3, angle: f64 },
-    Line { a: Vec3, b: Vec3 },
-    Ray { base: Vec3, dir: Vec3 },
-    XLine { base: Vec3, dir: Vec3 },
-    Circle { c: Vec3, r: f64 },
+    Point {
+        p: Vec3,
+        angle: f64,
+    },
+    Line {
+        a: Vec3,
+        b: Vec3,
+    },
+    Ray {
+        base: Vec3,
+        dir: Vec3,
+    },
+    XLine {
+        base: Vec3,
+        dir: Vec3,
+    },
+    Circle {
+        c: Vec3,
+        r: f64,
+    },
     /// Counter-clockwise from `start` to `end` (radians).
-    Arc { c: Vec3, r: f64, start: f64, end: f64 },
+    Arc {
+        c: Vec3,
+        r: f64,
+        start: f64,
+        end: f64,
+    },
     Ellipse(Ellipse2),
     /// Lightweight polyline with optional constant width and elevation.
-    Polyline { pl: Polyline2, width: f64, elevation: f64 },
-    Polyline3d { pts: Vec<Vec3>, closed: bool },
+    Polyline {
+        pl: Polyline2,
+        width: f64,
+        elevation: f64,
+    },
+    Polyline3d {
+        pts: Vec<Vec3>,
+        closed: bool,
+    },
     Spline(Nurbs2),
     Text(Text),
     MText(MText),
@@ -379,8 +401,12 @@ pub enum EntityKind {
     Insert(Box<Insert>),
     AttDef(Box<AttDef>),
     /// 2D filled triangle or quadrilateral (DXF SOLID), corners in drawing order.
-    Solid2d { pts: [Vec2; 4] },
-    Face3d { pts: [Vec3; 4] },
+    Solid2d {
+        pts: [Vec2; 4],
+    },
+    Face3d {
+        pts: [Vec3; 4],
+    },
     /// Polyface mesh (DXF POLYLINE with flag 64) or MESH.
     Mesh(Box<Mesh3>),
     /// A closed polyhedral 3D solid (DXF 3DSOLID).
@@ -468,9 +494,7 @@ impl EntityKind {
             EntityKind::Arc { c, r, start, end } => Curve2::Arc(Arc2::ccw(c.xy(), *r, *start, *end)),
             EntityKind::Ellipse(e) => Curve2::Ellipse(*e),
             EntityKind::Polyline { pl, .. } => Curve2::Poly(pl.clone()),
-            EntityKind::Polyline3d { pts, closed } => {
-                Curve2::Poly(Polyline2::from_points(&pts.iter().map(|p| p.xy()).collect::<Vec<_>>(), *closed))
-            }
+            EntityKind::Polyline3d { pts, closed } => Curve2::Poly(Polyline2::from_points(&pts.iter().map(|p| p.xy()).collect::<Vec<_>>(), *closed)),
             EntityKind::Spline(s) => Curve2::Spline(s.clone()),
             _ => return None,
         })
@@ -544,11 +568,8 @@ impl EntityKind {
             }
             EntityKind::Leader(l) => EntityKind::Leader(Leader { pts: l.pts.iter().map(|p| x.apply(*p)).collect(), ..l.clone() }),
             EntityKind::Hatch(h) => {
-                let loops: Vec<Polyline2> = h
-                    .loops
-                    .iter()
-                    .map(|l| l.transform(x).unwrap_or_else(|| Polyline2::from_points(&l.flatten(1e-3).iter().map(|p| x.apply(*p)).collect::<Vec<_>>(), true)))
-                    .collect();
+                let loops: Vec<Polyline2> =
+                    h.loops.iter().map(|l| l.transform(x).unwrap_or_else(|| Polyline2::from_points(&l.flatten(1e-3).iter().map(|p| x.apply(*p)).collect::<Vec<_>>(), true))).collect();
                 EntityKind::Hatch(Box::new(Hatch { loops, scale: h.scale * s, angle: h.angle + rot, origin: x.apply(h.origin), ..(**h).clone() }))
             }
             EntityKind::Insert(ins) => EntityKind::Insert(Box::new(transform_insert(ins, x))),

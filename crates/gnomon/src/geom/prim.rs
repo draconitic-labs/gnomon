@@ -134,11 +134,7 @@ impl Arc2 {
     /// Parameter of the point at angle `a` measured along the sweep, unclamped: values in
     /// [0, 1] are on the arc; values outside are on the extension of the circle.
     pub fn param_of_angle(&self, a: f64) -> f64 {
-        if self.sweep > 0.0 {
-            norm_angle(a - self.a0) / self.sweep
-        } else {
-            norm_angle(self.a0 - a) / -self.sweep
-        }
+        if self.sweep > 0.0 { norm_angle(a - self.a0) / self.sweep } else { norm_angle(self.a0 - a) / -self.sweep }
     }
     /// Like [`Arc2::param_of_angle`], but choosing the representative closest to [0, 1].
     pub fn param_near(&self, a: f64) -> f64 {
