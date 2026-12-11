@@ -435,4 +435,35 @@ mod tests {
         assert!(top.hidden.is_empty());
         assert_eq!(top.visible.len(), 4 + 48);
     }
+    #[test]
+    fn iso_view_hides_the_far_rim_of_a_hole() {
+        // A 4 × 4 × 1 block with a hole of radius 0.5 through it, seen from above
+        // south-east: the hole's bottom rim is under the block, entirely hidden, and
+        // the top rim entirely visible.
+        let b = Solid::box_(v3(-2.0, -2.0, 0.0), v3(2.0, 2.0, 1.0)).unwrap();
+        let c = Solid::cylinder(v3(0.0, 0.0, -1.0), 0.5, 3.0, 48).unwrap();
+        let d = b.subtract(&c).unwrap();
+        let h = d.view(View::IsoSE);
+        let (dir, up) = View::IsoSE.direction();
+        let (rr, uu, _) = view_frame(dir, up);
+        let on = |segs: &[[Vec2; 2]], p: Vec3| {
+            let q = v2(p.dot(rr), p.dot(uu));
+            segs.iter().any(|g| {
+                let e = g[1] - g[0];
+                let t = ((q - g[0]).dot(e) / e.len2()).clamp(0.0, 1.0);
+                (g[0] + e * t).dist(q) < 1e-9
+            })
+        };
+        for k in 0..48 {
+            let a = std::f64::consts::TAU * (k as f64 + 0.5) / 48.0;
+            let (p0, p1) = (v3(0.5 * a.cos(), 0.5 * a.sin(), 0.0), v3(0.5 * (a + 1e-3).cos(), 0.5 * (a + 1e-3).sin(), 0.0));
+            let _ = p1;
+            // A point on the facet edge: the midpoint of the chord.
+            let (a0, a1) = (std::f64::consts::TAU * k as f64 / 48.0, std::f64::consts::TAU * (k + 1) as f64 / 48.0);
+            let m = |z: f64| v3(0.25 * (a0.cos() + a1.cos()), 0.25 * (a0.sin() + a1.sin()), z);
+            let _ = p0;
+            assert!(on(&h.hidden, m(0.0)) && !on(&h.visible, m(0.0)), "bottom rim segment {k} should be hidden");
+            assert!(on(&h.visible, m(1.0)), "top rim segment {k} should be visible");
+        }
+    }
 }

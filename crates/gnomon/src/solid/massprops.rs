@@ -261,11 +261,7 @@ mod tests {
             let (vals, vecs) = eigen_sym3(a);
             for k in 0..3 {
                 let e = vecs[k];
-                let ae = v3(
-                    a[0][0] * e.x + a[0][1] * e.y + a[0][2] * e.z,
-                    a[1][0] * e.x + a[1][1] * e.y + a[1][2] * e.z,
-                    a[2][0] * e.x + a[2][1] * e.y + a[2][2] * e.z,
-                );
+                let ae = v3(a[0][0] * e.x + a[0][1] * e.y + a[0][2] * e.z, a[1][0] * e.x + a[1][1] * e.y + a[1][2] * e.z, a[2][0] * e.x + a[2][1] * e.y + a[2][2] * e.z);
                 assert!(ae.approx_eq(e * vals[k], 1e-10));
             }
             assert!(vals[0] <= vals[1] && vals[1] <= vals[2]);

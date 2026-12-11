@@ -262,6 +262,19 @@ impl Writer {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn acis_cipher_round_trips() {
+        let sat = "body $-1 -1 $-1 $1 $-1 $2 #\nAaZz_@^ 0.5e-3 {}|~!";
+        for line in sat.lines() {
+            let e = acis_encode(line);
+            assert!(e.bytes().all(|b| (0x20..0x7F).contains(&b)), "{e:?}");
+            assert_eq!(acis_decode(&e), line);
+        }
+        // Known values from AutoCAD files: "700" encodes as "hoo", "A" as "^ ".
+        assert_eq!(acis_encode("700"), "hoo");
+        assert_eq!(acis_encode("A"), "^ ");
+    }
+
     use super::*;
 
     #[test]
@@ -312,4 +325,53 @@ mod tests {
         assert_eq!(t[1].f(), 1e-20);
         assert_eq!(t[2].value, "0.0");
     }
+}
+
+/// The character substitution AutoCAD applies to ACIS SAT text stored in DXF R2000–R2010
+/// `3DSOLID`, `BODY` and `REGION` entities: `A`–`^` are mirrored within that range (an `A`
+/// becomes `^` followed by a space), `@` and `_` swap, a space stays, and every other ASCII
+/// character is XORed with 0x5F.
+pub fn acis_encode(line: &str) -> String {
+    let mut s = String::with_capacity(line.len() + 8);
+    for c in line.chars() {
+        match c {
+            ' ' => s.push(' '),
+            '_' => s.push('@'),
+            '@' => s.push('_'),
+            'A'..='^' => {
+                s.push((0x5E - (c as u8 - 0x41)) as char);
+                if c == 'A' {
+                    s.push(' ');
+                }
+            }
+            c if c.is_ascii() => s.push((c as u8 ^ 0x5F) as char),
+            c => s.push(c),
+        }
+    }
+    s
+}
+
+/// Inverse of [`acis_encode`].
+pub fn acis_decode(line: &str) -> String {
+    let b = line.as_bytes();
+    let mut s = String::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        match c {
+            0x20 => s.push(' '),
+            0x40 => s.push('_'),
+            0x5F => s.push('@'),
+            0x41..=0x5E => {
+                s.push((0x41 + (0x5E - c)) as char);
+                if c == 0x5E {
+                    i += 1;
+                }
+            }
+            c if c < 0x80 => s.push((c ^ 0x5F) as char),
+            _ => {}
+        }
+        i += 1;
+    }
+    s
 }

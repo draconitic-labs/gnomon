@@ -627,7 +627,7 @@ mod tests {
     fn random_line_circle_property() {
         let mut rng = Rng::new(99);
         for _ in 0..2000 {
-            let c = Curve2::Arc(Arc2::ccw(rng.point2(-5.0, 5.0), rng.range(0.5, 5.0), rng.range(0.0, 6.28), rng.range(0.0, 6.28)));
+            let c = Curve2::Arc(Arc2::ccw(rng.point2(-5.0, 5.0), rng.range(0.5, 5.0), rng.range(0.0, std::f64::consts::TAU), rng.range(0.0, std::f64::consts::TAU)));
             let l = Curve2::Line(Line2::new(rng.point2(-10.0, 10.0), rng.point2(-10.0, 10.0)));
             let h = intersect(&c, &l, 1e-9);
             check_on_both(&c, &l, &h, 1e-8);

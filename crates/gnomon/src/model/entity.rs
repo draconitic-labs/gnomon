@@ -409,8 +409,8 @@ pub enum EntityKind {
     },
     /// Polyface mesh (DXF POLYLINE with flag 64) or MESH.
     Mesh(Box<Mesh3>),
-    /// A closed polyhedral 3D solid (DXF 3DSOLID).
-    Solid3d(Box<Mesh3>),
+    /// A closed polyhedral 3D solid (DXF 3DSOLID, stored as ACIS SAT).
+    Solid3d(Box<crate::solid::Solid>),
     Region(Box<Region>),
     Viewport(Box<ViewportEnt>),
 }
@@ -576,14 +576,14 @@ impl EntityKind {
             EntityKind::AttDef(a) => EntityKind::AttDef(Box::new(AttDef { text: transform_text(&a.text, x), ..(**a).clone() })),
             EntityKind::Solid2d { pts } => EntityKind::Solid2d { pts: pts.map(|p| x.apply(p)) },
             EntityKind::Face3d { pts } => EntityKind::Face3d { pts: pts.map(|p| x.apply(p.xy()).to3(p.z)) },
-            EntityKind::Mesh(m) | EntityKind::Solid3d(m) => {
+            EntityKind::Mesh(m) => {
                 let mut faces = m.faces.clone();
                 if mirror {
                     faces.iter_mut().for_each(|f| f.reverse());
                 }
-                let n = Mesh3 { verts: m.verts.iter().map(|p| x.apply(p.xy()).to3(p.z * s)).collect(), faces };
-                if matches!(self, EntityKind::Mesh(_)) { EntityKind::Mesh(Box::new(n)) } else { EntityKind::Solid3d(Box::new(n)) }
+                EntityKind::Mesh(Box::new(Mesh3 { verts: m.verts.iter().map(|p| x.apply(p.xy()).to3(p.z * s)).collect(), faces }))
             }
+            EntityKind::Solid3d(b) => EntityKind::Solid3d(Box::new(b.transform(&lift_xform(x)))),
             EntityKind::Region(r) => EntityKind::Region(Box::new(r.transform(x))),
             EntityKind::Viewport(v) => EntityKind::Viewport(v.clone()),
         }
@@ -596,17 +596,23 @@ impl EntityKind {
             EntityKind::Point { p, angle } => EntityKind::Point { p: x.apply(*p), angle: *angle },
             EntityKind::Polyline3d { pts, closed } => EntityKind::Polyline3d { pts: pts.iter().map(|p| x.apply(*p)).collect(), closed: *closed },
             EntityKind::Face3d { pts } => EntityKind::Face3d { pts: pts.map(|p| x.apply(p)) },
-            EntityKind::Mesh(m) | EntityKind::Solid3d(m) => {
+            EntityKind::Mesh(m) => {
                 let mut faces = m.faces.clone();
                 if x.det() < 0.0 {
                     faces.iter_mut().for_each(|f| f.reverse());
                 }
-                let n = Mesh3 { verts: m.verts.iter().map(|p| x.apply(*p)).collect(), faces };
-                if matches!(self, EntityKind::Mesh(_)) { EntityKind::Mesh(Box::new(n)) } else { EntityKind::Solid3d(Box::new(n)) }
+                EntityKind::Mesh(Box::new(Mesh3 { verts: m.verts.iter().map(|p| x.apply(*p)).collect(), faces }))
             }
+            EntityKind::Solid3d(b) => EntityKind::Solid3d(Box::new(b.transform(x))),
             other => other.transform(&x.to_2d()),
         }
     }
+}
+
+/// A plane transform acting on space: x and y as given, z scaled by the plane scale factor.
+pub fn lift_xform(x: &Xform2) -> Xform3 {
+    let o = x.apply(Vec2::ZERO);
+    Xform3::from_frame(o.to3(0.0), x.apply_vec(Vec2::X).to3(0.0), x.apply_vec(v2(0.0, 1.0)).to3(0.0), v3(0.0, 0.0, x.scale_factor()))
 }
 
 fn transform_text(t: &Text, x: &Xform2) -> Text {

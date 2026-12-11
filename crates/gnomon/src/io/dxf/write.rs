@@ -694,7 +694,7 @@ fn downgrade(d: &Drawing, ents: &[Entity]) -> Vec<Entity> {
                     out.extend(downgrade(d, &parts));
                 }
             }
-            EntityKind::Solid3d(m) => out.push(Entity { handle: e.handle, props: p, kind: EntityKind::Mesh(m.clone()) }),
+            EntityKind::Solid3d(b) => out.push(Entity { handle: e.handle, props: p, kind: EntityKind::Mesh(Box::new(solid_mesh(b))) }),
             EntityKind::Ray { .. } | EntityKind::XLine { .. } | EntityKind::Viewport(_) => {}
             _ => out.push(e.clone()),
         }
@@ -858,7 +858,8 @@ fn write_entity(w: &mut Writer, ctx: &mut Ctx, e: &Entity, owner: u64, paper: bo
                 common(w, ctx, e, "LWPOLYLINE", owner, paper);
                 sub(w, "AcDbPolyline");
                 w.i(90, pl.verts.len() as i64);
-                w.i(70, pl.closed as i64);
+                // 128: the linetype runs on round the vertices, as gnomon draws it (PLINEGEN).
+                w.i(70, pl.closed as i64 | 128);
                 if *width != 0.0 {
                     w.f(43, *width);
                 }
@@ -875,7 +876,8 @@ fn write_entity(w: &mut Writer, ctx: &mut Ctx, e: &Entity, owner: u64, paper: bo
                 let owner = common(w, ctx, e, "POLYLINE", owner, paper);
                 w.i(66, 1);
                 w.p3(10, 0.0, 0.0, *elevation);
-                w.i(70, pl.closed as i64);
+                // 128: the linetype runs on round the vertices, as gnomon draws it (PLINEGEN).
+                w.i(70, pl.closed as i64 | 128);
                 if *width != 0.0 {
                     w.f(40, *width);
                     w.f(41, *width);
@@ -903,7 +905,26 @@ fn write_entity(w: &mut Writer, ctx: &mut Ctx, e: &Entity, owner: u64, paper: bo
             }
             seq_item(w, ctx, "SEQEND", &e.props.layer, owner, paper, &[]);
         }
-        EntityKind::Mesh(m) | EntityKind::Solid3d(m) => {
+        EntityKind::Solid3d(b) => {
+            // R2000–R2010 keep ACIS SAT text, enciphered, in group 1 lines continued by group 3.
+            common(w, ctx, e, "3DSOLID", owner, paper);
+            sub(w, "AcDbModelerGeometry");
+            w.i(70, 1);
+            // A fixed date in the SAT header keeps DXF output reproducible: the same drawing
+            // always writes the same file (a .sat export carries the real time).
+            for line in crate::io::acis::write_dated(b, "Thu Jan  1 00:00:00 1970").lines() {
+                let enc = super::tags::acis_encode(line);
+                let chars: Vec<char> = enc.chars().collect();
+                for (k, chunk) in chars.chunks(255).enumerate() {
+                    w.s(if k == 0 { 1 } else { 3 }, &chunk.iter().collect::<String>());
+                }
+            }
+            if ctx.v == Version::R2007 {
+                sub(w, "AcDb3dSolid");
+                w.h(350, 0);
+            }
+        }
+        EntityKind::Mesh(m) => {
             // Polyface mesh: faces of more than four vertices are split into a fan with hidden inner edges.
             let mut faces: Vec<[i64; 4]> = Vec::new();
             for f in &m.faces {
@@ -1265,4 +1286,17 @@ fn seq_item(w: &mut Writer, ctx: &mut Ctx, kind: &str, layer: &str, owner: u64, 
             w.s(100, s);
         }
     }
+}
+
+/// A polyface mesh of a solid's faces (faces with holes as triangles), for R12.
+fn solid_mesh(s: &crate::solid::Solid) -> Mesh3 {
+    let mut faces: Vec<Vec<u32>> = Vec::new();
+    for (i, f) in s.faces.iter().enumerate() {
+        if f.loops.len() == 1 {
+            faces.push(f.loops[0].iter().map(|&v| v as u32).collect());
+        } else {
+            faces.extend(s.face_triangles(i).into_iter().map(|t| t.iter().map(|&v| v as u32).collect()));
+        }
+    }
+    Mesh3 { verts: s.verts.clone(), faces }
 }

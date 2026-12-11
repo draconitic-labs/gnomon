@@ -386,10 +386,13 @@ impl Arrangement {
         let q = v2(p.dot(fd.u), p.dot(fd.v));
         let mut w = 0;
         for l in &fd.loops {
-            let poly: Vec<Vec2> = l.iter().map(|&i| {
-                let x = self.at(i);
-                v2(x.dot(fd.u), x.dot(fd.v))
-            }).collect();
+            let poly: Vec<Vec2> = l
+                .iter()
+                .map(|&i| {
+                    let x = self.at(i);
+                    v2(x.dot(fd.u), x.dot(fd.v))
+                })
+                .collect();
             w += topo::winding(&poly, q);
         }
         if w != 0 { Loc::Inside } else { Loc::Outside }
@@ -546,8 +549,7 @@ impl Arrangement {
         if f.n.dot(g.n).abs() < 1.0 - 1e-6 {
             return false;
         }
-        g.loops.iter().flatten().all(|&v| self.plane_dist(0, i, self.at(v)).abs() <= self.tol)
-            && f.loops.iter().flatten().all(|&v| self.plane_dist(1, j, self.at(v)).abs() <= self.tol)
+        g.loops.iter().flatten().all(|&v| self.plane_dist(0, i, self.at(v)).abs() <= self.tol) && f.loops.iter().flatten().all(|&v| self.plane_dist(1, j, self.at(v)).abs() <= self.tol)
     }
 
     /// Boundary pieces of face (s, f) lying inside the coplanar face (o, g) cut g.
@@ -574,11 +576,7 @@ impl Arrangement {
         }
         let fd = &self.sides[s].faces[f];
         let bedges: HashSet<(usize, usize)> = bound.iter().flat_map(|l| (0..l.len()).map(move |i| (l[i], l[(i + 1) % l.len()]))).collect();
-        let mut cut: Vec<(usize, usize)> = cuts
-            .iter()
-            .filter(|&&(a, b)| a != b && !bedges.contains(&(a, b)) && !bedges.contains(&(b, a)))
-            .map(|&(a, b)| (a.min(b), a.max(b)))
-            .collect();
+        let mut cut: Vec<(usize, usize)> = cuts.iter().filter(|&&(a, b)| a != b && !bedges.contains(&(a, b)) && !bedges.contains(&(b, a))).map(|&(a, b)| (a.min(b), a.max(b))).collect();
         cut.sort_unstable();
         cut.dedup();
         if cut.is_empty() {
@@ -640,11 +638,8 @@ impl Arrangement {
             }
         }
         for s in 0..2 {
-            let other_edges: HashSet<(usize, usize)> = pieces
-                .iter()
-                .filter(|p| p.side != s)
-                .flat_map(|p| p.loops.iter().flat_map(|l| (0..l.len()).map(move |i| (l[i].min(l[(i + 1) % l.len()]), l[i].max(l[(i + 1) % l.len()])))))
-                .collect();
+            let other_edges: HashSet<(usize, usize)> =
+                pieces.iter().filter(|p| p.side != s).flat_map(|p| p.loops.iter().flat_map(|l| (0..l.len()).map(move |i| (l[i].min(l[(i + 1) % l.len()]), l[i].max(l[(i + 1) % l.len()]))))).collect();
             let idx: Vec<usize> = (0..pieces.len()).filter(|&i| pieces[i].side == s && pieces[i].class == Class::Unknown).collect();
             let mut uf = UnionFind::new(idx.len());
             let mut first: HashMap<(usize, usize), usize> = HashMap::new();

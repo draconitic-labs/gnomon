@@ -19,12 +19,12 @@ CIRCLE 20,20 6
 COPY L  20,20 100,20 100,60 20,60
 
 PLINE 45,40 75,40 A @0,12 L @-30,0 A CL
-; Lightening cut-out, filleted with FILLET on its two lines.
-LINE 30,62 30,70
-
-LINE 30,70 90,70
-
-FILLET R 4 30,66 60,70
+; Lightening cut-out: four lines, each corner filleted R3.
+LINE 36,62 84,62 84,70 36,70 C
+FILLET R 3 40,62 36,66
+FILLET 80,62 84,66
+FILLET 80,70 84,66
+FILLET 40,70 36,66
 
 ; Centre lines.
 -LAYER S Centre 

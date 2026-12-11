@@ -177,9 +177,7 @@ pub(crate) fn ray_winding(pos: &[Vec3], tris: &[[usize; 3]], p: Vec3, rng: &mut 
 
 /// True when the three points are exactly collinear.
 fn degenerate_triangle(a: Vec3, b: Vec3, c: Vec3) -> bool {
-    orient2d(v2(a.x, a.y), v2(b.x, b.y), v2(c.x, c.y)) == 0.0
-        && orient2d(v2(a.y, a.z), v2(b.y, b.z), v2(c.y, c.z)) == 0.0
-        && orient2d(v2(a.z, a.x), v2(b.z, b.x), v2(c.z, c.x)) == 0.0
+    orient2d(v2(a.x, a.y), v2(b.x, b.y), v2(c.x, c.y)) == 0.0 && orient2d(v2(a.y, a.z), v2(b.y, b.z), v2(c.y, c.z)) == 0.0 && orient2d(v2(a.z, a.x), v2(b.z, b.x), v2(c.z, c.x)) == 0.0
 }
 
 /// For `p` in the plane of triangle `abc`: true when it lies inside or on the triangle.
@@ -198,11 +196,7 @@ fn coplanar_point_in_triangle(a: Vec3, b: Vec3, c: Vec3, p: Vec3) -> bool {
     let (a2, b2, c2, p2) = (proj(a), proj(b), proj(c), proj(p));
     let s = orient2d(a2, b2, c2);
     let (o1, o2, o3) = (orient2d(a2, b2, p2), orient2d(b2, c2, p2), orient2d(c2, a2, p2));
-    if s > 0.0 {
-        o1 >= 0.0 && o2 >= 0.0 && o3 >= 0.0
-    } else {
-        o1 <= 0.0 && o2 <= 0.0 && o3 <= 0.0
-    }
+    if s > 0.0 { o1 >= 0.0 && o2 >= 0.0 && o3 >= 0.0 } else { o1 <= 0.0 && o2 <= 0.0 && o3 <= 0.0 }
 }
 
 /// Report from [`Solid::validate`].
@@ -240,14 +234,7 @@ pub struct Validation {
 impl Validation {
     /// Closed, manifold, oriented, without degenerate or non-planar faces, with positive volume.
     pub fn is_valid(&self) -> bool {
-        self.closed
-            && self.manifold
-            && self.oriented
-            && self.degenerate_faces == 0
-            && self.nonplanar_faces == 0
-            && self.bad_indices == 0
-            && self.faces > 0
-            && self.volume > 0.0
+        self.closed && self.manifold && self.oriented && self.degenerate_faces == 0 && self.nonplanar_faces == 0 && self.bad_indices == 0 && self.faces > 0 && self.volume > 0.0
     }
 }
 
@@ -592,24 +579,8 @@ mod tests {
     use crate::math::v3;
 
     pub(crate) fn unit_cube() -> Solid {
-        let verts = vec![
-            v3(0.0, 0.0, 0.0),
-            v3(1.0, 0.0, 0.0),
-            v3(1.0, 1.0, 0.0),
-            v3(0.0, 1.0, 0.0),
-            v3(0.0, 0.0, 1.0),
-            v3(1.0, 0.0, 1.0),
-            v3(1.0, 1.0, 1.0),
-            v3(0.0, 1.0, 1.0),
-        ];
-        let faces = vec![
-            Face::new(vec![0, 3, 2, 1]),
-            Face::new(vec![4, 5, 6, 7]),
-            Face::new(vec![0, 1, 5, 4]),
-            Face::new(vec![1, 2, 6, 5]),
-            Face::new(vec![2, 3, 7, 6]),
-            Face::new(vec![3, 0, 4, 7]),
-        ];
+        let verts = vec![v3(0.0, 0.0, 0.0), v3(1.0, 0.0, 0.0), v3(1.0, 1.0, 0.0), v3(0.0, 1.0, 0.0), v3(0.0, 0.0, 1.0), v3(1.0, 0.0, 1.0), v3(1.0, 1.0, 1.0), v3(0.0, 1.0, 1.0)];
+        let faces = vec![Face::new(vec![0, 3, 2, 1]), Face::new(vec![4, 5, 6, 7]), Face::new(vec![0, 1, 5, 4]), Face::new(vec![1, 2, 6, 5]), Face::new(vec![2, 3, 7, 6]), Face::new(vec![3, 0, 4, 7])];
         Solid::new(verts, faces)
     }
 
@@ -649,16 +620,7 @@ mod tests {
     #[test]
     fn face_with_hole_triangulates() {
         // A square frame face: outer CCW, hole CW, in the plane z = 0 seen from +z.
-        let verts = vec![
-            v3(0.0, 0.0, 0.0),
-            v3(4.0, 0.0, 0.0),
-            v3(4.0, 4.0, 0.0),
-            v3(0.0, 4.0, 0.0),
-            v3(1.0, 1.0, 0.0),
-            v3(1.0, 3.0, 0.0),
-            v3(3.0, 3.0, 0.0),
-            v3(3.0, 1.0, 0.0),
-        ];
+        let verts = vec![v3(0.0, 0.0, 0.0), v3(4.0, 0.0, 0.0), v3(4.0, 4.0, 0.0), v3(0.0, 4.0, 0.0), v3(1.0, 1.0, 0.0), v3(1.0, 3.0, 0.0), v3(3.0, 3.0, 0.0), v3(3.0, 1.0, 0.0)];
         let s = Solid::new(verts, vec![Face::with_holes(vec![0, 1, 2, 3], vec![vec![4, 5, 6, 7]])]);
         assert!((s.face_area(0) - 12.0).abs() < 1e-12);
         let t = s.face_triangles(0);

@@ -7,6 +7,25 @@ use gnomon::render;
 use std::path::Path;
 use std::process::ExitCode;
 
+/// Write to standard output, ending quietly when the reader has gone (`gnomon dump f.dxf | head`).
+macro_rules! out {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        if write!(std::io::stdout(), $($t)*).is_err() {
+            std::process::exit(0);
+        }
+    }};
+}
+
+macro_rules! outln {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        if writeln!(std::io::stdout(), $($t)*).is_err() {
+            std::process::exit(0);
+        }
+    }};
+}
+
 const USAGE: &str = "gnomon — a computer-aided design system
 
 USAGE:
@@ -38,7 +57,7 @@ fn main() -> ExitCode {
         Some("run") => run(&args[1..]),
         Some("shell") => shell(&args[1..]),
         Some("help") | Some("--help") | Some("-h") | None => {
-            print!("{USAGE}");
+            out!("{USAGE}");
             Ok(())
         }
         Some(other) => Err(format!("unknown command {other:?}\n\n{USAGE}")),
@@ -97,7 +116,7 @@ fn dump(args: &[String]) -> Result<(), String> {
         Some(t) => t.parse::<f64>().map_err(|_| format!("bad tolerance {t:?}"))?,
         None => 1e-3,
     };
-    print!("{}", render::dump(&d, tol));
+    out!("{}", render::dump(&d, tol));
     Ok(())
 }
 
@@ -142,32 +161,44 @@ fn info(args: &[String]) -> Result<(), String> {
     let path = args.first().ok_or("info needs a file")?;
     let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let (d, rep) = dxf::read_with_report(&bytes).map_err(|e| format!("{path}: {e}"))?;
-    println!("file:      {path}");
-    println!("version:   {}", if rep.version.is_empty() { "?" } else { &rep.version });
-    println!("layers:    {}", d.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(", "));
+    outln!("file:      {path}");
+    outln!("version:   {}", if rep.version.is_empty() { "?" } else { &rep.version });
+    outln!("layers:    {}", d.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>().join(", "));
     let user_blocks: Vec<&str> = d.blocks.iter().filter(|b| !b.anonymous).map(|b| b.name.as_str()).collect();
-    println!("blocks:    {} ({} anonymous)", user_blocks.join(", "), d.blocks.len() - user_blocks.len());
+    let named = if user_blocks.is_empty() { String::new() } else { format!("{} ", user_blocks.join(", ")) };
+    outln!("blocks:    {named}({} anonymous)", d.blocks.len() - user_blocks.len());
     let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
     for e in &d.entities {
         *counts.entry(e.type_name()).or_default() += 1;
     }
-    println!("entities:  {}", counts.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "));
+    outln!("entities:  {}", counts.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "));
     if !rep.skipped.is_empty() {
-        println!("skipped:   {}", rep.skipped.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "));
+        outln!("skipped:   {}", rep.skipped.iter().map(|(k, v)| format!("{k} {v}")).collect::<Vec<_>>().join(", "));
+    }
+    let solids: Vec<f64> = d
+        .entities
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Solid3d(b) => Some(b.volume()),
+            _ => None,
+        })
+        .collect();
+    if !solids.is_empty() {
+        outln!("solids:    {} (volume {:?})", solids.len(), solids.iter().sum::<f64>());
     }
     for l in &d.layouts {
-        println!("layout:    {} ({}×{} mm, {} viewports, {} entities)", l.name, l.paper.x, l.paper.y, l.viewports.len(), l.entities.len());
+        outln!("layout:    {} ({}×{} mm, {} viewports, {} entities)", l.name, l.paper.x, l.paper.y, l.viewports.len(), l.entities.len());
     }
     let e = d.extents();
     if !e.is_empty() {
-        println!("extents:   ({:.4}, {:.4}) – ({:.4}, {:.4})", e.min.x, e.min.y, e.max.x, e.max.y);
+        outln!("extents:   ({:.4}, {:.4}) – ({:.4}, {:.4})", e.min.x, e.min.y, e.max.x, e.max.y);
     }
     Ok(())
 }
 
 fn print_log(s: &mut gnomon::cmd::Session) {
     for l in s.log.drain(..) {
-        println!("{l}");
+        outln!("{l}");
     }
 }
 
@@ -202,7 +233,7 @@ fn shell(args: &[String]) -> Result<(), String> {
     let stdin = std::io::stdin();
     let mut out = std::io::stdout();
     loop {
-        print!("Command: ");
+        out!("Command: ");
         out.flush().ok();
         let mut line = String::new();
         if stdin.lock().read_line(&mut line).map_err(|e| e.to_string())? == 0 {
@@ -216,7 +247,7 @@ fn shell(args: &[String]) -> Result<(), String> {
             continue;
         }
         if let Err(e) = s.execute(line) {
-            println!("{e}");
+            outln!("{e}");
         }
         print_log(&mut s);
     }

@@ -70,7 +70,8 @@ pub fn to_pdf(sheets: &[Sheet], title: &str) -> Vec<u8> {
         objs.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Contents {} 0 R /Resources << >> >>", num(w), num(h), 5 + 2 * i).into_bytes());
         let mut c = String::new();
         // Work in millimetres: scale the page once.
-        let _ = writeln!(c, "{} 0 0 {} 0 0 cm 1 J 1 j", num(pt), num(pt));
+        // The millimetre-to-point scale in full: three decimals (2.835) would enlarge the sheet by 0.0125%.
+        let _ = writeln!(c, "{pt:.9} 0 0 {pt:.9} 0 0 cm 1 J 1 j");
         let mut cur_stroke: Option<(u8, u8, u8)> = None;
         let mut cur_fill: Option<(u8, u8, u8)> = None;
         let mut cur_w: Option<f64> = None;

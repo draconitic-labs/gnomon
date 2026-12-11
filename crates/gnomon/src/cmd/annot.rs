@@ -742,6 +742,7 @@ const VARIABLES: &[&str] = &[
     "HPSCALE",
     "HPANG",
     "PLINEWID",
+    "FACETDEV",
     "DIMSCALE",
     "DIMASZ",
     "DIMTXT",
@@ -841,6 +842,13 @@ pub fn setvar(s: &mut Session, name: &str, v: &str) -> CmdResult {
         "HPSCALE" => s.hatch.1 = num()?,
         "HPANG" => s.hatch.2 = parse_angle(v).ok_or_else(|| format!("{name}: angle expected"))?,
         "PLINEWID" => s.polyline_width = num()?,
+        "FACETDEV" => {
+            let v = num()?;
+            if !(1e-6..=0.2).contains(&v) {
+                return Err("FACETDEV is between 0.000001 and 0.2".into());
+            }
+            s.facetdev = v;
+        }
         "DIMDLI" => s.dimdli = num()?,
         n if n.starts_with("DIM") => {
             let style = s.dwg.header.dimstyle.clone();
@@ -921,6 +929,28 @@ fn area(s: &mut Session, inp: &mut Input) -> CmdResult {
 
 fn massprop(s: &mut Session, inp: &mut Input) -> CmdResult {
     let set = s.select(inp)?;
+    let solids: Vec<crate::solid::Solid> = set
+        .iter()
+        .filter_map(|h| match s.get(*h).map(|e| &e.kind) {
+            Some(EntityKind::Solid3d(b)) => Some((**b).clone()),
+            _ => None,
+        })
+        .collect();
+    if !solids.is_empty() {
+        let m = crate::solid::Solid::merge_disjoint(&solids).mass_props();
+        let prec = s.dwg.header.luprec as usize;
+        let f = |v: f64| format!("{v:.prec$}");
+        let v3s = |v: Vec3| format!("X: {}  Y: {}  Z: {}", f(v.x), f(v.y), f(v.z));
+        s.msg(format!("Volume: {}", f(m.volume)));
+        s.msg(format!("Surface area: {}", f(m.area)));
+        s.msg(format!("Bounding box: X: {} -- {}  Y: {} -- {}  Z: {} -- {}", f(m.bbox.min.x), f(m.bbox.max.x), f(m.bbox.min.y), f(m.bbox.max.y), f(m.bbox.min.z), f(m.bbox.max.z)));
+        s.msg(format!("Centroid: {}", v3s(m.centroid)));
+        s.msg(format!("Moments of inertia: {}", v3s(m.moments)));
+        s.msg(format!("Products of inertia: XY: {}  YZ: {}  ZX: {}", f(m.products.x), f(m.products.y), f(m.products.z)));
+        s.msg(format!("Radii of gyration: {}", v3s(m.gyration)));
+        s.msg(format!("Principal moments about centroid: I: {}  J: {}  K: {}", f(m.principal_moments[0]), f(m.principal_moments[1]), f(m.principal_moments[2])));
+        return Ok(());
+    }
     let mut regions = Vec::new();
     for h in set {
         match s.get(h).map(|e| e.kind.clone()) {
@@ -941,7 +971,8 @@ fn massprop(s: &mut Session, inp: &mut Input) -> CmdResult {
         r = r.union(&o, 1e-9);
     }
     let m = r.mass_props();
-    let f = |v: f64| fmt_num(v);
+    let prec = s.dwg.header.luprec as usize;
+    let f = |v: f64| format!("{v:.prec$}");
     s.msg(format!("Area: {}", f(m.area)));
     s.msg(format!("Perimeter: {}", f(m.perimeter)));
     s.msg(format!("Bounding box: X: {} -- {}  Y: {} -- {}", f(m.bbox.min.x), f(m.bbox.max.x), f(m.bbox.min.y), f(m.bbox.max.y)));
@@ -966,6 +997,7 @@ fn describe(s: &Session, h: Handle) -> String {
         EntityKind::Polyline { pl, .. } => format!("{} vertices  {}  length {}  area {}", pl.verts.len(), if pl.closed { "closed" } else { "open" }, f(pl.len()), f(pl.area().abs())),
         EntityKind::Text(t) => format!("{:?} at {} height {}", t.value, p(t.at), f(t.height)),
         EntityKind::Insert(i) => format!("block {} at {}  scale {} × {}  rotation {:.4}°", i.block, p(i.at.xy()), i.scale.x, i.scale.y, i.rotation.to_degrees()),
+        EntityKind::Solid3d(b) => format!("{} faces  {} vertices  volume {}", b.faces.len(), b.verts.len(), f(b.volume())),
         EntityKind::Dimension(d) => {
             let ds = s.dwg.dim_style(&d.style);
             format!("measurement {}  text {:?}", fmt_num(dim::measure(d, ds)), dim::text_string(d, ds))
@@ -994,6 +1026,14 @@ pub fn save_drawing(s: &Session, path: &std::path::Path, version: Option<dxf::Ve
                 crate::io::plot::to_svg(&sheet, Some((255, 255, 255))).into_bytes()
             } else {
                 crate::io::plot::to_pdf(&[sheet], path.file_stem().and_then(|x| x.to_str()).unwrap_or("drawing"))
+            }
+        }
+        "stl" | "obj" | "sat" => {
+            let solid = super::model3d::all_solids(&s.dwg).ok_or("the drawing has no 3D solids")?;
+            match ext.as_str() {
+                "stl" => crate::io::stl::write_binary(&solid),
+                "obj" => crate::io::obj::write(&solid).into_bytes(),
+                _ => crate::io::acis::write(&solid).into_bytes(),
             }
         }
         other => return Err(format!("cannot write .{other} files")),

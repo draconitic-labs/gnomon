@@ -57,6 +57,10 @@ pub fn all_entities() -> Drawing {
         faces: vec![vec![0, 3, 2, 1], vec![4, 5, 6, 7], vec![0, 1, 5, 4], vec![1, 2, 6, 5], vec![2, 3, 7, 6], vec![3, 0, 4, 7]],
     };
     d.add(Entity::new(EntityKind::Mesh(Box::new(cube))));
+    // A block with a through hole, as a boundary-represented solid (3DSOLID).
+    let plate = crate::solid::Solid::box_(v3(340.0, 0.0, 0.0), v3(380.0, 30.0, 20.0)).unwrap();
+    let hole = crate::solid::Solid::cylinder(v3(360.0, 15.0, -1.0), 8.0, 22.0, 48).unwrap();
+    d.add(Entity::new(EntityKind::Solid3d(Box::new(plate.subtract(&hole).unwrap()))));
     d.add(Entity::new(EntityKind::Polyline3d { pts: vec![v3(0.0, 0.0, 0.0), v3(1.0, 2.0, 3.0), v3(4.0, 5.0, 6.0)], closed: false }));
     d.add(Entity::new(EntityKind::XLine { base: v3(0.0, 0.0, 0.0), dir: v3(1.0, 1.0, 0.0) }));
     let mut lay = Layout::new("Sheet A3", 420.0, 297.0);

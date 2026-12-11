@@ -200,6 +200,8 @@ pub fn fillet(c1: &Curve2, pick1: Vec2, c2: &Curve2, pick2: Vec2, r: f64, tol: f
             _ => vec![],
         }
     };
+    let full1 = matches!(c1, Curve2::Arc(a) if a.is_full());
+    let full2 = matches!(c2, Curve2::Arc(a) if a.is_full());
     let corner = intersect_ext(c1, c2, true, true, tol).into_iter().map(|h| h.p).min_by(|a, b| (a.dist(pick1) + a.dist(pick2)).partial_cmp(&(b.dist(pick1) + b.dist(pick2))).unwrap());
     let (tp1, tp2) = (keep_param(c1, corner, tp1), keep_param(c2, corner, tp2));
     let mut best: Option<(f64, Corner)> = None;
@@ -220,8 +222,9 @@ pub fn fillet(c1: &Curve2, pick1: Vec2, c2: &Curve2, pick2: Vec2, r: f64, tol: f
                 let t2 = ext_param(c2, f2);
                 // The fillet must keep the picked parts: the tangent point lies between the
                 // pick and the corner, so the picked side must be the kept side.
-                let k1 = keep_side(c1, t1, tp1);
-                let k2 = keep_side(c2, t2, tp2);
+                // Circles are not trimmed (as in AutoCAD): the fillet only touches them.
+                let k1 = if full1 { c1.clone() } else { keep_side(c1, t1, tp1) };
+                let k2 = if full2 { c2.clone() } else { keep_side(c2, t2, tp2) };
                 if k1.len() < tol || k2.len() < tol {
                     continue;
                 }
@@ -238,7 +241,8 @@ pub fn fillet(c1: &Curve2, pick1: Vec2, c2: &Curve2, pick2: Vec2, r: f64, tol: f
                     let arc = Arc2 { c: ctr, r, a0: a1, sweep };
                     let at = arc.deriv(0.0).norm();
                     let bt = arc.deriv(1.0).norm();
-                    let mis = (1.0 - k1_dir_at_f.dot(at)) + (1.0 - k2_dir_at_f.dot(bt));
+                    // A whole circle is tangent to the fillet either way round.
+                    let mis = if full1 { 0.0 } else { 1.0 - k1_dir_at_f.dot(at) } + if full2 { 0.0 } else { 1.0 - k2_dir_at_f.dot(bt) };
                     if mis > 1e-6 {
                         continue;
                     }
@@ -648,5 +652,17 @@ mod tests {
         }
         let c = chamfer(&v, v2(30.0, 69.0), &h, v2(31.0, 70.0), 2.0, 2.0, 1e-9).unwrap();
         assert!(c.first.end().approx_eq(v2(30.0, 68.0), 1e-9) && c.second.start().approx_eq(v2(32.0, 70.0), 1e-9));
+    }
+
+    #[test]
+    fn fillet_with_a_circle_leaves_it_whole_and_sits_by_the_picks() {
+        // Line y = 0, circle centre (50, 30) radius 12: radius-10 fillet centres at x = 50 ± √84.
+        let line = Curve2::Line(Line2::new(v2(0.0, 0.0), v2(100.0, 0.0)));
+        let circle = Curve2::Arc(Arc2::circle(v2(50.0, 30.0), 12.0));
+        let c = fillet(&line, v2(30.0, 0.0), &circle, v2(50.0, 18.0), 10.0, 1e-9).unwrap();
+        let Some(Curve2::Arc(a)) = c.joint else { panic!() };
+        assert!(a.c.approx_eq(v2(50.0 - 84f64.sqrt(), 10.0), 1e-9), "{:?}", a.c);
+        assert!(matches!(c.second, Curve2::Arc(b) if b.is_full()));
+        assert!(a.sweep.abs() < std::f64::consts::PI);
     }
 }

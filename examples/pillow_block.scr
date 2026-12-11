@@ -1,0 +1,50 @@
+; A pillow block modelled as a solid: an extruded base with rounded corners, a
+; cylindrical boss joined to it, bolt holes and a bore subtracted, then front,
+; top, right and isometric hidden-line views drawn with FLATSHOT.
+; Run:  gnomon run examples/pillow_block.scr
+; Writes pillow_block.dxf (R2007, with the 3DSOLID), .sat, .stl and a PDF sheet.
+;
+; Enter is a blank line here (trailing spaces work too, but editors strip them).
+
+-LAYER M Model C white
+
+
+; Base: an 80 x 40 rectangle with R5 corners, extruded 10 up.
+RECTANG F 5 0,0 80,40
+EXTRUDE L
+
+10
+; Boss: a cylinder of radius 14 standing 30 high on the middle of the base.
+CYLINDER 40,20,0 14 30
+UNION ALL
+
+; Two bolt holes and the bore, through.
+CYLINDER 12,20,-1 4 12
+CYLINDER 68,20,-1 4 12
+CYLINDER 40,20,-1 8 32
+SUBTRACT 40,0
+
+16,20 72,20 48,20
+
+LUPREC 4
+MASSPROP 40,0
+
+EXPORT pillow_block.sat
+STLOUT 40,0
+
+Y pillow_block.stl
+
+; Hidden-line views beside the model (third-angle: top above front, right beside it).
+-LAYER M Views C white
+
+
+FLATSHOT Front 120,0
+FLATSHOT Top 120,50
+FLATSHOT Right 220,0
+FLATSHOT SEiso 280,0
+-LAYER F Model
+
+; Shorter dashes suit views this size (the HIDDEN pattern is 6.35 + 3.175 units).
+LTSCALE 0.3
+SAVE R2007 pillow_block.dxf
+PLOT pillow_block.pdf A3 Fit

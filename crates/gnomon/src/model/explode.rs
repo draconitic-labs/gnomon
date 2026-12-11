@@ -366,7 +366,8 @@ pub fn simple_bbox(e: &Entity) -> Bbox2 {
         }
         EntityKind::Solid2d { pts } => Bbox2::from_points(pts.iter().copied()),
         EntityKind::Face3d { pts } => Bbox2::from_points(pts.iter().map(|p| p.xy())),
-        EntityKind::Mesh(m) | EntityKind::Solid3d(m) => Bbox2::from_points(m.verts.iter().map(|p| p.xy())),
+        EntityKind::Mesh(m) => Bbox2::from_points(m.verts.iter().map(|p| p.xy())),
+        EntityKind::Solid3d(b) => Bbox2::from_points(b.verts.iter().map(|p| p.xy())),
         EntityKind::Hatch(h) => h.loops.iter().fold(Bbox2::EMPTY, |b, l| b.union(&l.bbox())),
         EntityKind::Ray { base, .. } | EntityKind::XLine { base, .. } => Bbox2::from_points([base.xy()]),
         EntityKind::Viewport(v) => Bbox2::new(v.center - v2(v.width, v.height) * 0.5, v.center + v2(v.width, v.height) * 0.5),

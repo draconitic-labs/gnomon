@@ -399,9 +399,9 @@ mod tests {
         for _ in 0..200 {
             let e = Ellipse2 {
                 c: rng.point2(-5.0, 5.0),
-                major: Vec2::from_angle(rng.range(0.0, 6.28)) * rng.range(0.5, 4.0),
+                major: Vec2::from_angle(rng.range(0.0, std::f64::consts::TAU)) * rng.range(0.5, 4.0),
                 ratio: rng.range(0.1, 1.0),
-                e0: rng.range(0.0, 6.28),
+                e0: rng.range(0.0, std::f64::consts::TAU),
                 sweep: rng.range(-6.0, 6.0),
             };
             let x = Xform2 { a: rng.range(-2.0, 2.0), b: rng.range(-2.0, 2.0), c: rng.range(-2.0, 2.0), d: rng.range(-2.0, 2.0), e: 1.0, f: -2.0 };
