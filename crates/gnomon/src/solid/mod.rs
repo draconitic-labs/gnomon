@@ -8,8 +8,8 @@
 //! solid uses every directed edge exactly once and its reverse exactly once
 //! (see [`Solid::validate`]).
 //!
-//! The submodules build solids ([`primitives`], [`sweep`]), combine them
-//! ([`csg`]), measure them ([`massprops`]), cut them ([`section`]) and draw them
+//! The submodules build solids ([`primitives`], [`sweep`](mod@sweep)), combine them
+//! ([`csg`]), measure them ([`massprops`]), cut them ([`section`](mod@section)) and draw them
 //! ([`hlr`]). [`topo`] holds the cleanup passes the operations share.
 
 pub mod csg;

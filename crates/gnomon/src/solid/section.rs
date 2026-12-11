@@ -131,7 +131,7 @@ impl Solid {
     pub fn section(&self, origin: Vec3, normal: Vec3) -> Vec<Vec<Vec2>> {
         section(self, origin, normal)
     }
-    /// See [`slice`].
+    /// See [`slice`](fn@slice).
     pub fn slice(&self, origin: Vec3, normal: Vec3) -> Result<(Solid, Solid)> {
         slice(self, origin, normal)
     }
