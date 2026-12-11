@@ -1,18 +1,22 @@
 # Solid module: validation results
 
-Run on 2026-12-10, branch `solid`. Full report (regenerated, not committed): `validation/out/solid_report.md`.
+Last run on 2026-12-10 against the release build on `main`. The full report is in
+[docs/validation/solid_report.md](../docs/validation/solid_report.md); running the steps below
+writes a fresh one to `validation/out/solid_report.md`.
 
 ## How to run
 
+From the repository root, with the Python environment of [docs/VALIDATION.md](../docs/VALIDATION.md):
+
 ```sh
-cd crates/gnomon
-CARGO_TARGET_DIR=<target> ~/.cache/flintglade-work/guard cargo test --lib            # unit and property tests
-CARGO_TARGET_DIR=<target> ~/.cache/flintglade-work/guard cargo build --example solid_validate
-cd ../..
-<target>/debug/examples/solid_validate validation/out/solid                   # gnomon exports
-~/.cache/gnomon-validate/venv/bin/python validation/solid_validate.py prepare    # foreign inputs
-<target>/debug/examples/solid_validate validation/out/solid                   # gnomon imports them
-~/.cache/gnomon-validate/venv/bin/python validation/solid_validate.py check      # compare, write report
+cargo test --lib                                         # unit and property tests
+cargo build --release --example solid_validate
+SV=target/release/examples/solid_validate                # or under CARGO_TARGET_DIR
+PY="$HOME/.cache/gnomon-validate/venv/bin/python -I"
+$SV validation/out/solid                                 # gnomon exports
+$PY validation/solid_validate.py prepare                 # foreign inputs
+$SV validation/out/solid                                 # gnomon imports them
+$PY validation/solid_validate.py check                   # compare, write the report
 ```
 
 ## Rust tests
