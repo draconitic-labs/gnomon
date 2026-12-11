@@ -316,10 +316,31 @@ impl Polyline2 {
         })
     }
     /// Winding number of the closed polyline around `p` (exact for arcs).
+    ///
+    /// The count is the winding of the chord polygon plus ±1 for each arc whose
+    /// circular segment (between chord and arc) holds `p`. A point lying exactly on
+    /// an arc's chord is off the true boundary, so it is nudged off the chord first.
     pub fn winding(&self, p: Vec2) -> i32 {
         let n = self.verts.len();
         if n < 2 {
             return 0;
+        }
+        let on_chord = self.segs().any(|s| {
+            if let Seg::Arc(a) = s {
+                let (s0, s1) = (a.start(), a.end());
+                orient2d(s0, s1, p) == 0.0 && (p - s0).dot(s1 - s0) > 0.0 && (p - s1).dot(s0 - s1) > 0.0
+            } else {
+                false
+            }
+        });
+        if on_chord {
+            let scale = self.bbox().diag().max(1e-300);
+            for k in 1..8 {
+                let q = p + v2(0.618_033_988_749_894_8, 0.414_213_562_373_095_1) * (scale * 1e-9 * k as f64);
+                if !self.segs().any(|s| matches!(s, Seg::Arc(a) if orient2d(a.start(), a.end(), q) == 0.0)) {
+                    return self.winding(q);
+                }
+            }
         }
         let chords: Vec<Vec2> = self.verts.iter().map(|v| v.p).collect();
         let mut w = winding_number(&chords, p);
