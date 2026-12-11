@@ -5,12 +5,12 @@
 //! points and the dimension style, exactly as AutoCAD stores it in an anonymous
 //! `*D` block.
 
+use super::Drawing;
 use super::color::Color;
 use super::entity::*;
 use super::font;
 use super::tables::{Arrow, DimStyle};
 use super::units::{AngleUnits, LinearUnits, format_angle, format_length};
-use super::Drawing;
 use crate::geom::*;
 use crate::math::*;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -216,7 +216,13 @@ pub fn graphics(dwg: &Drawing, d: &Dimension) -> (Vec<Entity>, Vec2) {
             let len = d1.dist(d2);
             let inside = len >= 2.0 * asz + if ds.dimtad { 0.0 } else { tw + 2.0 * gap };
             let dir = if len > 1e-12 { (d2 - d1).norm() } else { u };
-            text_mid = if d.text_user { d.text_mid } else if ds.dimtad { d1.mid(d2) + up * above } else { d1.mid(d2) };
+            text_mid = if d.text_user {
+                d.text_mid
+            } else if ds.dimtad {
+                d1.mid(d2) + up * above
+            } else {
+                d1.mid(d2)
+            };
             if inside {
                 if !ds.dimtad && !d.text_user {
                     // Break the dimension line around the text.

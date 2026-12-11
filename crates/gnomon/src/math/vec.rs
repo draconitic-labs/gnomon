@@ -277,10 +277,7 @@ impl Default for Bbox3 {
 }
 
 impl Bbox3 {
-    pub const EMPTY: Bbox3 = Bbox3 {
-        min: v3(f64::INFINITY, f64::INFINITY, f64::INFINITY),
-        max: v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY),
-    };
+    pub const EMPTY: Bbox3 = Bbox3 { min: v3(f64::INFINITY, f64::INFINITY, f64::INFINITY), max: v3(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY) };
     pub fn from_points<I: IntoIterator<Item = Vec3>>(pts: I) -> Bbox3 {
         let mut b = Bbox3::EMPTY;
         for p in pts {
@@ -305,11 +302,6 @@ impl Bbox3 {
         if self.is_empty() { 0.0 } else { self.min.dist(self.max) }
     }
     pub fn overlaps(&self, o: &Bbox3, tol: f64) -> bool {
-        self.min.x <= o.max.x + tol
-            && o.min.x <= self.max.x + tol
-            && self.min.y <= o.max.y + tol
-            && o.min.y <= self.max.y + tol
-            && self.min.z <= o.max.z + tol
-            && o.min.z <= self.max.z + tol
+        self.min.x <= o.max.x + tol && o.min.x <= self.max.x + tol && self.min.y <= o.max.y + tol && o.min.y <= self.max.y + tol && self.min.z <= o.max.z + tol && o.min.z <= self.max.z + tol
     }
 }

@@ -82,7 +82,11 @@ fn expand_into(dwg: &Drawing, e: &Entity, x: &Xform2, depth: u32, out: &mut Vec<
             }
         }
         EntityKind::Dimension(d) => {
-            let (ents, _) = dim::graphics(dwg, d);
+            // A stored graphics block (from a file) is authoritative until the dimension is edited.
+            let ents = match dwg.block(&d.block).filter(|_| !d.block.is_empty()) {
+                Some(b) => b.entities.clone(),
+                None => dim::graphics(dwg, d).0,
+            };
             for c in ents {
                 let p = inherit(&c.props, &e.props);
                 let c = Entity { handle: e.handle, props: p, kind: c.kind };

@@ -170,10 +170,7 @@ pub fn offset_polyline(pl: &Polyline2, d: f64, tol: f64, gap: GapType) -> Vec<Po
             if gap == GapType::Extend {
                 let hits = intersect_ext(&c1, &c2, true, true, tol);
                 // Use the meeting point nearest the original vertex, ahead of s1 and behind s2.
-                let best = hits
-                    .iter()
-                    .filter(|h| h.ta >= 1.0 - 1e-9 && h.tb <= 1e-9)
-                    .min_by(|a, b| a.p.dist(vtx).partial_cmp(&b.p.dist(vtx)).unwrap());
+                let best = hits.iter().filter(|h| h.ta >= 1.0 - 1e-9 && h.tb <= 1e-9).min_by(|a, b| a.p.dist(vtx).partial_cmp(&b.p.dist(vtx)).unwrap());
                 if let Some(h) = best {
                     cur[i] = set_end(&s1, h.p);
                     cur[j] = set_start(&s2, h.p);

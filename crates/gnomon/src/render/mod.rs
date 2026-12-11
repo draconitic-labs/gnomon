@@ -55,11 +55,13 @@ pub struct RenderOpts {
     pub ltscale: f64,
     /// Layers not to draw (viewport freeze).
     pub hidden_layers: Vec<String>,
+    /// Draw every mesh edge instead of only boundary and crease edges.
+    pub all_mesh_edges: bool,
 }
 
 impl Default for RenderOpts {
     fn default() -> Self {
-        RenderOpts { paper: false, tol: 0.01, linetypes: true, lineweights: true, view: Xform2::IDENTITY, proj: None, clip: None, ltscale: 1.0, hidden_layers: Vec::new() }
+        RenderOpts { paper: false, tol: 0.01, linetypes: true, lineweights: true, view: Xform2::IDENTITY, proj: None, clip: None, ltscale: 1.0, hidden_layers: Vec::new(), all_mesh_edges: false }
     }
 }
 
@@ -275,7 +277,7 @@ fn render_simple(dwg: &Drawing, e: &Entity, opts: &RenderOpts, out: &mut Vec<Pri
             stroke(out, q, true, style, &[], h);
         }
         EntityKind::Mesh(m) | EntityKind::Solid3d(m) => {
-            for (a, b) in feature_edges(m, 20f64.to_radians()) {
+            for (a, b) in feature_edges(m, if opts.all_mesh_edges { -1.0 } else { 20f64.to_radians() }) {
                 stroke(out, vec![proj(m.verts[a], opts), proj(m.verts[b], opts)], false, style, &[], h);
             }
         }
@@ -343,13 +345,66 @@ pub fn feature_edges(m: &Mesh3, angle: f64) -> Vec<(usize, usize)> {
         }
     }
     let cos = angle.cos();
-    let mut out: Vec<(usize, usize)> = edges
-        .into_iter()
-        .filter(|(_, fs)| fs.len() != 2 || normals[fs[0]].dot(normals[fs[1]]) < cos)
-        .map(|((a, b), _)| (a as usize, b as usize))
-        .collect();
+    let mut out: Vec<(usize, usize)> =
+        edges.into_iter().filter(|(_, fs)| angle < 0.0 || fs.len() != 2 || normals[fs[0]].dot(normals[fs[1]]) < cos).map(|((a, b), _)| (a as usize, b as usize)).collect();
     out.sort();
     out
+}
+
+/// Flattened model-space geometry as text, one primitive per line, for comparison with other
+/// CAD readers: `<category> <entity type> <handle> <closed> x y x y ...`. Categories are
+/// `geom` (curves and boundaries), `fill`, `text` (font strokes) and `hatchline` (pattern lines).
+pub fn dump(dwg: &Drawing, tol: f64) -> String {
+    use std::fmt::Write as _;
+    let opts = RenderOpts { tol, linetypes: false, all_mesh_edges: true, ..Default::default() };
+    let mut s = String::new();
+    let line = |s: &mut String, cat: &str, ty: &str, h: Handle, closed: bool, pts: &[Vec2]| {
+        let _ = write!(s, "{cat} {ty} {h:X} {}", closed as u8);
+        for p in pts {
+            let _ = write!(s, " {:?} {:?}", p.x, p.y);
+        }
+        s.push('\n');
+    };
+    for e in &dwg.entities {
+        if !dwg.is_visible(e) {
+            continue;
+        }
+        let ty = e.type_name();
+        if let EntityKind::Hatch(h) = &e.kind
+            && !h.solid
+        {
+            for l in &h.loops {
+                line(&mut s, "geom", ty, e.handle, true, &l.flatten(tol));
+            }
+            for st in h.strokes() {
+                line(&mut s, "hatchline", ty, e.handle, false, &[st.a, st.b]);
+            }
+            continue;
+        }
+        for mut c in expand(dwg, e, &Xform2::IDENTITY, 0) {
+            if !dwg.is_visible(&c) {
+                continue;
+            }
+            // Wide polylines are compared by their centre lines.
+            if let EntityKind::Polyline { width, .. } = &mut c.kind {
+                *width = 0.0;
+            }
+            let cat = if matches!(c.kind, EntityKind::Text(_)) { "text" } else { "geom" };
+            let mut prims = Vec::new();
+            render_simple(dwg, &c, &opts, &mut prims);
+            for p in prims {
+                match p {
+                    Prim::Path { pts, closed, .. } => line(&mut s, cat, ty, e.handle, closed, &pts),
+                    Prim::Fill { loops, .. } => {
+                        for l in loops {
+                            line(&mut s, "fill", ty, e.handle, true, &l);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    s
 }
 
 /// Bounding box of a primitive list.
@@ -367,13 +422,7 @@ pub struct Sheet {
 pub fn plot_model(dwg: &Drawing, paper: Vec2, margin: f64, scale: Option<f64>, window: Option<Bbox2>) -> Sheet {
     let ext = window.unwrap_or_else(|| dwg.extents());
     let avail = paper - v2(2.0 * margin, 2.0 * margin);
-    let s = scale.unwrap_or_else(|| {
-        if ext.is_empty() || ext.width() <= 0.0 && ext.height() <= 0.0 {
-            1.0
-        } else {
-            (avail.x / ext.width().max(1e-12)).min(avail.y / ext.height().max(1e-12))
-        }
-    });
+    let s = scale.unwrap_or_else(|| if ext.is_empty() || ext.width() <= 0.0 && ext.height() <= 0.0 { 1.0 } else { (avail.x / ext.width().max(1e-12)).min(avail.y / ext.height().max(1e-12)) });
     let center = if ext.is_empty() { Vec2::ZERO } else { ext.center() };
     let view = Xform2::translate(paper * 0.5) * Xform2::scale(s, s) * Xform2::translate(-center);
     let clip = Bbox2::new(v2(margin, margin), paper - v2(margin, margin));
@@ -387,15 +436,7 @@ pub fn plot_layout(dwg: &Drawing, layout: &Layout) -> Sheet {
     for vp in &layout.viewports {
         let view = vp.model_to_paper();
         let rect = vp.paper_rect();
-        let opts = RenderOpts {
-            paper: true,
-            tol: 0.02,
-            view,
-            clip: Some(rect),
-            ltscale: 1.0 / vp.scale().max(1e-12),
-            hidden_layers: vp.frozen_layers.clone(),
-            ..Default::default()
-        };
+        let opts = RenderOpts { paper: true, tol: 0.02, view, clip: Some(rect), ltscale: 1.0 / vp.scale().max(1e-12), hidden_layers: vp.frozen_layers.clone(), ..Default::default() };
         for p in render(dwg, &dwg.entities, &opts) {
             prims.extend(clip_prim(&p, &rect));
         }
@@ -448,6 +489,38 @@ pub fn clip_prim(p: &Prim, r: &Bbox2) -> Vec<Prim> {
             if clipped.is_empty() { vec![] } else { vec![Prim::Fill { loops: clipped, rgb: *rgb, handle: *handle }] }
         }
     }
+}
+
+/// Decompose an even–odd filled area into trapezoids with horizontal top and bottom
+/// (corners: bottom-left, bottom-right, top-right, top-left). Exact for polygon loops.
+pub fn trapezoids(loops: &[Vec<Vec2>]) -> Vec<[Vec2; 4]> {
+    let mut edges: Vec<(Vec2, Vec2)> = Vec::new();
+    for l in loops {
+        let n = l.len();
+        for i in 0..n {
+            let (a, b) = (l[i], l[(i + 1) % n]);
+            if a.y != b.y {
+                edges.push(if a.y < b.y { (a, b) } else { (b, a) });
+            }
+        }
+    }
+    let mut ys: Vec<f64> = edges.iter().flat_map(|e| [e.0.y, e.1.y]).collect();
+    ys.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    ys.dedup();
+    let x_at = |e: &(Vec2, Vec2), y: f64| e.0.x + (e.1.x - e.0.x) * (y - e.0.y) / (e.1.y - e.0.y);
+    let mut out = Vec::new();
+    for w in ys.windows(2) {
+        let (y0, y1) = (w[0], w[1]);
+        let ym = (y0 + y1) / 2.0;
+        let mut cross: Vec<&(Vec2, Vec2)> = edges.iter().filter(|e| e.0.y <= y0 && e.1.y >= y1).collect();
+        cross.sort_by(|a, b| x_at(a, ym).partial_cmp(&x_at(b, ym)).unwrap());
+        for pair in cross.chunks(2) {
+            if let [l, r] = pair {
+                out.push([v2(x_at(l, y0), y0), v2(x_at(r, y0), y0), v2(x_at(r, y1), y1), v2(x_at(l, y1), y1)]);
+            }
+        }
+    }
+    out
 }
 
 /// Liang–Barsky segment clipping.
@@ -546,6 +619,17 @@ mod tests {
         let b = prims_bbox(&sheet.prims);
         assert!((b.height() - 190.0).abs() < 0.1, "{b:?}");
         assert!((b.center().x - 148.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn trapezoid_area() {
+        let outer = vec![v2(0.0, 0.0), v2(10.0, 0.0), v2(10.0, 10.0), v2(0.0, 10.0)];
+        let hole = vec![v2(3.0, 3.0), v2(3.0, 7.0), v2(7.0, 5.0)];
+        let star: Vec<Vec2> = (0..10).map(|i| Vec2::polar(v2(20.0, 5.0), if i % 2 == 0 { 5.0 } else { 2.0 }, i as f64 * std::f64::consts::PI / 5.0)).collect();
+        let t = trapezoids(&[outer.clone(), hole.clone(), star.clone()]);
+        let area: f64 = t.iter().map(|q| polygon_area(q).abs()).sum();
+        let expect = 100.0 - polygon_area(&hole).abs() + polygon_area(&star).abs();
+        assert!((area - expect).abs() < 1e-9, "{area} vs {expect}");
     }
 
     #[test]

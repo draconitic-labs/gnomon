@@ -153,14 +153,7 @@ impl Drawing {
     }
 
     pub fn current_props(&self) -> Props {
-        Props {
-            layer: self.header.clayer.clone(),
-            color: self.header.cecolor,
-            linetype: self.header.celtype.clone(),
-            lineweight: self.header.celweight,
-            ltscale: 1.0,
-            invisible: false,
-        }
+        Props { layer: self.header.clayer.clone(), color: self.header.cecolor, linetype: self.header.celtype.clone(), lineweight: self.header.celweight, ltscale: 1.0, invisible: false }
     }
 
     pub fn layer(&self, name: &str) -> Option<&Layer> {

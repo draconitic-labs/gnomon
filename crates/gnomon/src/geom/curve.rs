@@ -201,9 +201,9 @@ impl Curve2 {
                 (0..=n).map(|i| (i as f64 / n as f64, a.at(i as f64 / n as f64))).collect()
             }
             Curve2::Ellipse(e) => {
-                // Curvature is highest at the major vertices: radius b²/a there.
-                let rmin = (e.b() * e.b() / e.a().max(1e-300)).max(1e-12);
-                let n = super::polyline::arc_segments(rmin, e.sweep.abs(), tol).max(8);
+                // With uniform parameter steps h the sagitta is a·h²/8 at the major vertices
+                // (speed b, curvature a/b²) and b·h²/8 at the minor ones: size steps like a circle of radius a.
+                let n = super::polyline::arc_segments(e.a().max(1e-12), e.sweep.abs(), tol).max(8);
                 (0..=n).map(|i| (i as f64 / n as f64, e.at(i as f64 / n as f64))).collect()
             }
             Curve2::Poly(p) => {
