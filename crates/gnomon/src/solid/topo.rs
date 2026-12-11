@@ -167,6 +167,118 @@ pub fn simplify(s: &Solid, tol: f64) -> Solid {
     compact(&s)
 }
 
+impl Solid {
+    /// Build a solid from a polygon mesh as read from a file; see [`Solid::from_faces`].
+    pub fn from_mesh(verts: Vec<Vec3>, polys: Vec<Vec<usize>>) -> Solid {
+        Solid::from_faces(verts, polys.into_iter().map(Face::new).collect())
+    }
+
+    /// Build a solid from faces as read from a file: vertices with identical
+    /// coordinates are merged, collapsed loops dropped, faces that are not
+    /// planar split into triangles, neighbouring faces made to agree on
+    /// orientation with each shell turned outward, and shells that touch
+    /// along edges or at vertices separated. Run [`Solid::validate`] on the
+    /// result to see whether the mesh was closed.
+    pub fn from_faces(verts: Vec<Vec3>, faces: Vec<Face>) -> Solid {
+        let mut ids: HashMap<[u64; 3], usize> = HashMap::new();
+        let mut map = Vec::with_capacity(verts.len());
+        let mut out = Vec::new();
+        for p in verts {
+            // +0.0 turns -0.0 into 0.0 so both weld.
+            let key = [(p.x + 0.0).to_bits(), (p.y + 0.0).to_bits(), (p.z + 0.0).to_bits()];
+            map.push(*ids.entry(key).or_insert_with(|| {
+                out.push(p);
+                out.len() - 1
+            }));
+        }
+        let faces = faces
+            .into_iter()
+            .filter(|f| !f.loops.is_empty() && f.loops.iter().flatten().all(|&i| i < map.len()))
+            .map(|f| Face { loops: f.loops.iter().map(|l| l.iter().map(|&i| map[i]).collect()).collect() })
+            .collect();
+        let mut s = Solid { verts: out, faces };
+        clean_faces(&mut s);
+        let tol = 1e-9 * s.scale();
+        let mut faces = Vec::with_capacity(s.faces.len());
+        for fi in 0..s.faces.len() {
+            if s.faces[fi].loops.iter().map(Vec::len).sum::<usize>() > 3 && s.face_flatness(fi) > tol {
+                faces.extend(s.face_triangles(fi).into_iter().map(|t| Face::new(t.to_vec())));
+            } else {
+                faces.push(s.faces[fi].clone());
+            }
+        }
+        s.faces = faces;
+        orient_consistently(&mut s);
+        compact(&split_nonmanifold(&s))
+    }
+}
+
+/// Make neighbouring faces agree on orientation (flipping faces breadth-first
+/// across shared edges), then orient each shell by its nesting depth: outward
+/// when an even number of other shells encloses it, inward (a void) when the
+/// number is odd. For meshes read from files whose faces are wound
+/// inconsistently; a valid solid is left unchanged.
+pub fn orient_consistently(s: &mut Solid) {
+    let mut shells: Vec<Vec<usize>> = Vec::new();
+    let mut by_edge: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (fi, f) in s.faces.iter().enumerate() {
+        for (a, b) in f.edges() {
+            by_edge.entry((a.min(b), a.max(b))).or_default().push(fi);
+        }
+    }
+    let n = s.faces.len();
+    let mut seen = vec![false; n];
+    for start in 0..n {
+        if seen[start] {
+            continue;
+        }
+        seen[start] = true;
+        let mut shell = vec![start];
+        let mut queue = std::collections::VecDeque::from([start]);
+        while let Some(f) = queue.pop_front() {
+            let edges: Vec<(usize, usize)> = s.faces[f].edges().collect();
+            for (a, b) in edges {
+                let Some(nb) = by_edge.get(&(a.min(b), a.max(b))) else { continue };
+                if nb.len() != 2 {
+                    continue;
+                }
+                let g = if nb[0] == f { nb[1] } else { nb[0] };
+                if seen[g] {
+                    continue;
+                }
+                // g must use the edge as b → a.
+                if s.faces[g].edges().any(|e| e == (a, b)) {
+                    for l in &mut s.faces[g].loops {
+                        l.reverse();
+                    }
+                }
+                seen[g] = true;
+                shell.push(g);
+                queue.push_back(g);
+            }
+        }
+        shells.push(shell);
+    }
+    let parts: Vec<Solid> = shells.iter().map(|sh| Solid { verts: s.verts.clone(), faces: sh.iter().map(|&f| s.faces[f].clone()).collect() }).collect();
+    let boxes: Vec<_> = parts.iter().map(Solid::bbox).collect();
+    let vols: Vec<f64> = parts.iter().map(Solid::volume).collect();
+    for (i, sh) in shells.iter().enumerate() {
+        let p = s.verts[s.faces[sh[0]].loops[0][0]];
+        let depth = (0..parts.len())
+            .filter(|&j| j != i && boxes[j].min.x <= boxes[i].min.x && boxes[j].min.y <= boxes[i].min.y && boxes[j].min.z <= boxes[i].min.z)
+            .filter(|&j| boxes[j].max.x >= boxes[i].max.x && boxes[j].max.y >= boxes[i].max.y && boxes[j].max.z >= boxes[i].max.z)
+            .filter(|&j| parts[j].winding_number(p).is_some_and(|w| w != 0))
+            .count();
+        if (vols[i] < 0.0) != (depth % 2 == 1) {
+            for &f in sh {
+                for l in &mut s.faces[f].loops {
+                    l.reverse();
+                }
+            }
+        }
+    }
+}
+
 /// A half-edge occurrence: face, loop, position of its start vertex.
 type Corner = (usize, usize, usize);
 

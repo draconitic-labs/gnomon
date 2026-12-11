@@ -28,7 +28,8 @@ pub use massprops::MassProps;
 pub use section::{section, slice};
 pub use sweep::{extrude, loft, revolve, sweep};
 
-use crate::math::{Bbox3, Vec2, Vec3, Xform3, v2};
+use crate::math::predicates::orient3d;
+use crate::math::{Bbox3, Rng, Vec2, Vec3, Xform3, orient2d, v2, v3};
 use std::collections::HashMap;
 use std::fmt;
 
@@ -119,6 +120,89 @@ pub fn newell(pts: impl IntoIterator<Item = Vec3>) -> Vec3 {
 pub fn plane_frame(n: Vec3) -> (Vec3, Vec3) {
     let u = n.any_perp();
     (u, n.cross(u))
+}
+
+/// Winding number of the closed triangle surface `tris` (indices into `pos`)
+/// around `p`, counted by signed crossings of random rays. Every crossing is
+/// decided by the exact [`orient3d`] predicate; a ray that meets a triangle
+/// edge or vertex is replaced by another. `None` when `p` lies on the surface.
+pub(crate) fn ray_winding(pos: &[Vec3], tris: &[[usize; 3]], p: Vec3, rng: &mut Rng) -> Option<i32> {
+    let bb = Bbox3::from_points(tris.iter().flatten().map(|&i| pos[i]));
+    let far = 2.0 * bb.diag() + p.dist(bb.center()) + 1.0;
+    'ray: for _ in 0..32 {
+        let dir = loop {
+            let d = v3(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0));
+            let l = d.len();
+            if l > 0.1 && l <= 1.0 {
+                break d / l;
+            }
+        };
+        let q = p + dir * far;
+        let mut w = 0;
+        for t in tris {
+            let (a, b, c) = (pos[t[0]], pos[t[1]], pos[t[2]]);
+            let s1 = orient3d(a, b, c, p);
+            if s1 == 0.0 {
+                // The segment starts in this triangle's plane: it only meets the triangle at p.
+                if !degenerate_triangle(a, b, c) && coplanar_point_in_triangle(a, b, c, p) {
+                    return None;
+                }
+                continue;
+            }
+            let s2 = orient3d(a, b, c, q);
+            if s2 == 0.0 {
+                continue 'ray;
+            }
+            if (s1 > 0.0) == (s2 > 0.0) {
+                continue;
+            }
+            let o1 = orient3d(p, q, a, b);
+            let o2 = orient3d(p, q, b, c);
+            let o3 = orient3d(p, q, c, a);
+            if o1 == 0.0 || o2 == 0.0 || o3 == 0.0 {
+                if (o1 >= 0.0 && o2 >= 0.0 && o3 >= 0.0) || (o1 <= 0.0 && o2 <= 0.0 && o3 <= 0.0) {
+                    continue 'ray;
+                }
+                continue;
+            }
+            if (o1 > 0.0) == (o2 > 0.0) && (o2 > 0.0) == (o3 > 0.0) {
+                // orient3d > 0: p is behind the outward face, so the ray leaves through it.
+                w += if s1 > 0.0 { 1 } else { -1 };
+            }
+        }
+        return Some(w);
+    }
+    None
+}
+
+/// True when the three points are exactly collinear.
+fn degenerate_triangle(a: Vec3, b: Vec3, c: Vec3) -> bool {
+    orient2d(v2(a.x, a.y), v2(b.x, b.y), v2(c.x, c.y)) == 0.0
+        && orient2d(v2(a.y, a.z), v2(b.y, b.z), v2(c.y, c.z)) == 0.0
+        && orient2d(v2(a.z, a.x), v2(b.z, b.x), v2(c.z, c.x)) == 0.0
+}
+
+/// For `p` in the plane of triangle `abc`: true when it lies inside or on the triangle.
+fn coplanar_point_in_triangle(a: Vec3, b: Vec3, c: Vec3, p: Vec3) -> bool {
+    let n = (b - a).cross(c - a);
+    let (ax, ay, az) = (n.x.abs(), n.y.abs(), n.z.abs());
+    let proj = |q: Vec3| {
+        if az >= ax && az >= ay {
+            v2(q.x, q.y)
+        } else if ax >= ay {
+            v2(q.y, q.z)
+        } else {
+            v2(q.z, q.x)
+        }
+    };
+    let (a2, b2, c2, p2) = (proj(a), proj(b), proj(c), proj(p));
+    let s = orient2d(a2, b2, c2);
+    let (o1, o2, o3) = (orient2d(a2, b2, p2), orient2d(b2, c2, p2), orient2d(c2, a2, p2));
+    if s > 0.0 {
+        o1 >= 0.0 && o2 >= 0.0 && o3 >= 0.0
+    } else {
+        o1 <= 0.0 && o2 <= 0.0 && o3 <= 0.0
+    }
 }
 
 /// Report from [`Solid::validate`].
@@ -336,6 +420,18 @@ impl Solid {
         let (_, _, _, loops) = self.face_2d(f);
         let ids: Vec<usize> = face.loops.iter().flatten().copied().collect();
         triangulate::triangulate(&loops).into_iter().map(|t| [ids[t[0]], ids[t[1]], ids[t[2]]]).collect()
+    }
+
+    /// Winding number of the solid around `p`: 1 inside, 0 outside (more where
+    /// shells overlap); `None` when `p` lies on the boundary.
+    pub fn winding_number(&self, p: Vec3) -> Option<i32> {
+        let tris = self.triangles();
+        ray_winding(&self.verts, &tris, p, &mut Rng::new(0x9e37_79b9))
+    }
+
+    /// True when `p` lies strictly inside the solid.
+    pub fn contains(&self, p: Vec3) -> bool {
+        self.winding_number(p).is_some_and(|w| w != 0)
     }
 
     /// Check the solid's topology and geometry. Tolerances scale with the bounding box.
