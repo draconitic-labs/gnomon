@@ -995,6 +995,7 @@ mod tests {
                 fails.push(format!("case {case}: {e}"));
             }
         }
+        eprintln!("rotated curved: retries so far {}", RETRIES.load(std::sync::atomic::Ordering::Relaxed));
         assert!(fails.is_empty(), "{} failed:\n{}", fails.len(), fails.join("\n"));
     }
 

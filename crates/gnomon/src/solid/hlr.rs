@@ -5,8 +5,8 @@
 //! angle (so the facet edges of smooth tessellated surfaces are suppressed),
 //! and the silhouette edges, whose faces turn one towards and one away from
 //! the viewer. Along a drawn edge visibility can only change where its image
-//! crosses the image of a silhouette edge, so each edge is split at those
-//! crossings and the midpoint of every piece is tested against the
+//! meets the image of a silhouette edge (crossing it, or touching it at a
+//! silhouette corner), so each edge is split at those points and the midpoint of every piece is tested against the
 //! front-facing triangles: hidden when one of them covers the point's image
 //! (seams included) and lies nearer the viewer. For a closed solid the surface nearest
 //! the viewer along any sight line faces the viewer, so back faces never need
@@ -119,9 +119,7 @@ pub fn project_hidden_lines(s: &Solid, view_dir: Vec3, up: Vec3, feature_angle: 
         }
         let mut ts = vec![0.0, 1.0];
         for sl in &silhouettes {
-            if let Some(t) = cross_param(qa, qb, sl[0], sl[1]) {
-                ts.push(t);
-            }
+            split_params(qa, qb, sl[0], sl[1], eps, &mut ts);
         }
         ts.sort_by(f64::total_cmp);
         ts.dedup_by(|x, y| (*x - *y).abs() * qa.dist(qb) <= eps);
@@ -140,21 +138,31 @@ pub fn project_hidden_lines(s: &Solid, view_dir: Vec3, up: Vec3, feature_angle: 
     HiddenLines { visible, hidden }
 }
 
-/// Parameter along `a→b` where it properly crosses segment `c–d` (interior of both).
-fn cross_param(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> Option<f64> {
+/// Parameters along `a→b` where visibility may change because of silhouette
+/// segment `c–d`: a proper crossing, or an end of `c–d` lying on `a→b` (the
+/// silhouette turns a corner on the edge's image, or runs along it).
+fn split_params(a: Vec2, b: Vec2, c: Vec2, d: Vec2, eps: f64, ts: &mut Vec<f64>) {
+    let e = b - a;
+    let l2 = e.len2();
+    for p in [c, d] {
+        let t = (p - a).dot(e) / l2;
+        if t > 0.0 && t < 1.0 && (a + e * t).dist(p) <= eps {
+            ts.push(t);
+        }
+    }
     let (o1, o2) = (orient2d(a, b, c), orient2d(a, b, d));
     let (o3, o4) = (orient2d(c, d, a), orient2d(c, d, b));
     if o1 * o2 >= 0.0 || o3 * o4 >= 0.0 {
-        return None;
+        return;
     }
-    let e = b - a;
     let f = d - c;
     let den = e.cross(f);
-    if den == 0.0 {
-        return None;
+    if den != 0.0 {
+        let t = (c - a).cross(f) / den;
+        if t > 0.0 && t < 1.0 {
+            ts.push(t);
+        }
     }
-    let t = (c - a).cross(f) / den;
-    (t > 0.0 && t < 1.0).then_some(t)
 }
 
 /// Front-facing triangles binned on a screen grid.
@@ -388,6 +396,30 @@ mod tests {
         let top = c.view(View::Top);
         assert_eq!(top.visible.len(), 64);
         assert!(top.hidden.is_empty());
+    }
+
+    #[test]
+    fn visibility_changes_where_a_silhouette_corner_touches_an_edge() {
+        // In the south-east isometric view the hole's inner corner edge at (1, 2)
+        // shows above the point where the rim corner (2, 1, 2) projects onto it.
+        let r = crate::geom::region::Region::from_loops(vec![
+            crate::geom::polyline::Polyline2::rect(crate::math::v2(0.0, 0.0), crate::math::v2(4.0, 3.0)),
+            crate::geom::polyline::Polyline2::rect(crate::math::v2(1.0, 1.0), crate::math::v2(2.0, 2.0)),
+        ]);
+        let s = super::super::extrude(&r, 2.0, 0.0, 1e-3).unwrap();
+        let h = s.view(View::IsoSE);
+        let (d, up) = View::IsoSE.direction();
+        let (rr, uu, _) = view_frame(d, up);
+        let on = |segs: &[[Vec2; 2]], p: Vec3| {
+            let q = v2(p.dot(rr), p.dot(uu));
+            segs.iter().any(|g| {
+                let e = g[1] - g[0];
+                let t = ((q - g[0]).dot(e) / e.len2()).clamp(0.0, 1.0);
+                (g[0] + e * t).dist(q) < 1e-9
+            })
+        };
+        assert!(on(&h.visible, v3(1.0, 2.0, 1.9)));
+        assert!(on(&h.hidden, v3(1.0, 2.0, 0.2)));
     }
 
     #[test]

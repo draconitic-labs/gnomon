@@ -1,9 +1,9 @@
 //! Plane sections (SECTION) and slicing (SLICE).
 //!
 //! A section is traced topologically. Every vertex is put on one side of the
-//! plane (vertices within the tolerance count as on the positive side, a
-//! consistent symbolic perturbation that leaves no vertex on the plane), so
-//! the plane crosses edges transversally. Each crossed edge yields one point,
+//! plane (vertices within the tolerance count as on the positive side: a
+//! consistent symbolic perturbation, the plane moved infinitesimally down, that
+//! leaves no vertex on the plane), so the plane crosses edges transversally. Each crossed edge yields one point,
 //! shared by both faces of the edge. Within a face the crossings along the
 //! direction `normal × face normal` alternate entry, exit, so consecutive
 //! pairs are the face's section segments, already oriented with the material
@@ -33,36 +33,39 @@ pub fn section(s: &Solid, origin: Vec3, normal: Vec3) -> Vec<Vec<Vec2>> {
     let tol = 1e-12 * scale;
     let dist: Vec<f64> = s.verts.iter().map(|&p| (p - origin).dot(n)).collect();
     let above = |i: usize| dist[i] >= -tol;
-    // Crossing point of an edge, computed once from its smaller vertex index.
-    let mut points: HashMap<(usize, usize), Vec3> = HashMap::new();
-    let mut point = |a: usize, b: usize| -> Vec3 {
-        let k = (a.min(b), a.max(b));
-        *points.entry(k).or_insert_with(|| {
-            // A vertex counted as above but within the tolerance below sits on the plane.
-            let d = |i: usize| if above(i) { dist[i].max(0.0) } else { dist[i] };
-            let (d0, d1) = (d(k.0), d(k.1));
-            let t = d0 / (d0 - d1);
-            s.verts[k.0].lerp(s.verts[k.1], t.clamp(0.0, 1.0))
-        })
-    };
+    let on = |i: usize| dist[i].abs() <= tol;
     // Segments keyed by the edges they start and end on.
     let mut next: HashMap<(usize, usize), (usize, usize)> = HashMap::new();
+    let mut points: HashMap<(usize, usize), Vec3> = HashMap::new();
     for (fi, f) in s.faces.iter().enumerate() {
         let fnrm = s.face_normal(fi);
         let dir = n.cross(fnrm);
         if dir.len2() == 0.0 {
             continue;
         }
-        let mut xs: Vec<(f64, (usize, usize))> = Vec::new();
+        // Crossings ordered along dir. Every crossing next to a vertex on the
+        // plane is that vertex itself; the perturbation (the plane moved
+        // infinitesimally below such vertices) orders them by the rate at
+        // which the perturbed crossing moves along dir.
+        let mut xs: Vec<(f64, f64, (usize, usize))> = Vec::new();
         for (a, b) in f.edges() {
-            if above(a) != above(b) {
-                let p = point(a, b);
-                xs.push((p.dot(dir), (a.min(b), a.max(b))));
+            if above(a) == above(b) {
+                continue;
             }
+            let (lo, hi) = if above(a) { (b, a) } else { (a, b) };
+            let (p, slope) = if on(hi) {
+                (s.verts[hi], (s.verts[lo] - s.verts[hi]).dot(dir) / -dist[lo])
+            } else {
+                let t = dist[lo] / (dist[lo] - dist[hi]);
+                (s.verts[lo].lerp(s.verts[hi], t), 0.0)
+            };
+            let key = (a.min(b), a.max(b));
+            points.insert(key, p);
+            xs.push((p.dot(dir), slope, key));
         }
-        xs.sort_by(|p, q| p.0.total_cmp(&q.0));
+        xs.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)));
         for pair in xs.chunks_exact(2) {
-            next.insert(pair[0].1, pair[1].1);
+            next.insert(pair[0].2, pair[1].2);
         }
     }
     let mut loops = Vec::new();
@@ -177,6 +180,28 @@ mod tests {
         let sec = section(&s, v3(2.0, 2.0, 0.0), Vec3::X);
         assert_eq!(sec.len(), 2);
         assert!(approx(total_area(&sec), 4.0, 1e-13));
+    }
+
+    #[test]
+    fn planes_through_vertices() {
+        // Through the apex and two base vertices of a cone.
+        let c = Solid::cone(Vec3::ZERO, 1.0, 0.0, 2.0, 32).unwrap();
+        assert!(approx(total_area(&section(&c, Vec3::ZERO, Vec3::X)), 2.0, 1e-12));
+        assert!(approx(total_area(&section(&c, Vec3::ZERO, Vec3::Y)), 2.0, 1e-12));
+        let p = Solid::pyramid(Vec3::ZERO, 1.0, 0.0, 1.5, 6).unwrap();
+        assert!(approx(total_area(&section(&p, Vec3::ZERO, Vec3::X)), 3f64.sqrt() * 0.75, 1e-12));
+        // Through the axis (the y axis) of a revolved cylinder: every axis vertex lies on the plane.
+        let r = super::super::revolve(&Region::rect(v2(0.0, 0.0), v2(1.0, 2.0)), v2(0.0, 0.0), v2(0.0, 1.0), TAU, 40, 1e-3).unwrap();
+        for n in [Vec3::X, Vec3::Z, v3(1.0, 0.0, 1.0)] {
+            let sec = section(&r, v3(0.0, 1.0, 0.0), n);
+            assert_eq!(sec.len(), 1);
+            assert!(approx(total_area(&sec), 4.0, 1e-12), "{n:?}");
+        }
+        // Through the equator vertices of a sphere and a void.
+        let h = Solid::sphere(Vec3::ZERO, 2.0, 32, 16).unwrap().subtract(&Solid::sphere(Vec3::ZERO, 1.5, 24, 12).unwrap()).unwrap();
+        let sec = section(&h, Vec3::ZERO, Vec3::X);
+        assert_eq!(sec.len(), 2);
+        assert!(total_area(&sec) > 5.0 && total_area(&sec) < 5.5);
     }
 
     #[test]
