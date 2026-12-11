@@ -12,6 +12,7 @@
 
 mod annot;
 mod draw;
+mod model3d;
 mod modify;
 
 use crate::geom::*;
@@ -183,6 +184,10 @@ pub struct Session {
     pub depth: usize,
     /// The DXF file last saved to (QSAVE).
     pub file: Option<PathBuf>,
+    /// Elevation of the last 3D point entered.
+    pub last_z: f64,
+    /// Chord deviation of curved solid faces, relative to the radius (FACETDEV).
+    pub facetdev: f64,
 }
 
 impl Default for Session {
@@ -212,6 +217,8 @@ impl Session {
             last_window: None,
             depth: 0,
             file: None,
+            last_z: 0.0,
+            facetdev: 0.002,
         }
     }
 
@@ -364,7 +371,7 @@ impl Session {
     }
 
     fn dispatch(&mut self, cmd: &str, inp: &mut Input) -> CmdResult {
-        if draw::run(self, cmd, inp)? || modify::run(self, cmd, inp)? || annot::run(self, cmd, inp)? {
+        if draw::run(self, cmd, inp)? || modify::run(self, cmd, inp)? || annot::run(self, cmd, inp)? || model3d::run(self, cmd, inp)? {
             return Ok(());
         }
         // A system variable name sets that variable.
@@ -517,7 +524,8 @@ impl Session {
                 }
                 EntityKind::Hatch(h) => h.loops.iter().map(|l| l.closest(p).1.dist(p)).fold(f64::INFINITY, f64::min),
                 EntityKind::Face3d { pts } => (0..4).map(|i| point_segment_dist(p, pts[i].xy(), pts[(i + 1) % 4].xy()).0).fold(f64::INFINITY, f64::min),
-                EntityKind::Mesh(m) | EntityKind::Solid3d(m) => m
+                EntityKind::Solid3d(b) => b.edges().into_iter().map(|(i, j)| point_segment_dist(p, b.verts[i].xy(), b.verts[j].xy()).0).fold(f64::INFINITY, f64::min),
+                EntityKind::Mesh(m) => m
                     .faces
                     .iter()
                     .flat_map(|f| (0..f.len()).map(move |i| (f[i], f[(i + 1) % f.len()])))

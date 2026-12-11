@@ -335,3 +335,93 @@ fn inquiry_reports() {
     assert!(s.log[0].starts_with("Distance = 5.0000"), "{}", s.log[0]);
     assert!(s.log[1].starts_with("Area = 6.0000, Perimeter = 12.0000"), "{}", s.log[1]);
 }
+
+fn solids(s: &Session) -> Vec<&crate::solid::Solid> {
+    s.ents()
+        .iter()
+        .filter_map(|e| match &e.kind {
+            EntityKind::Solid3d(b) => Some(&**b),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Area of the regular n-gon inscribed in a circle of radius r.
+fn ngon_area(r: f64, n: usize) -> f64 {
+    0.5 * n as f64 * r * r * (std::f64::consts::TAU / n as f64).sin()
+}
+
+#[test]
+fn solid_primitives_and_booleans() {
+    let s = run("BOX 0,0,0 10,20,30\nBOX 20,0 30,10 5\nCYLINDER 50,0,0 5 10\n");
+    let v: Vec<f64> = solids(&s).iter().map(|b| b.volume()).collect();
+    assert!(close(v[0], 6000.0) && close(v[1], 500.0), "{v:?}");
+    let n = s.segments(5.0);
+    assert!(close(v[2], ngon_area(5.0, n) * 10.0), "{} vs {}", v[2], ngon_area(5.0, n) * 10.0);
+    // A box with a through hole.
+    let s = run("BOX 0,0,0 20,20,10\nCYLINDER 10,10,-1 4 12\nSUBTRACT 0,5  10,6  \n");
+    let b = solids(&s);
+    assert_eq!(b.len(), 1);
+    let n = s.segments(4.0);
+    assert!(close(b[0].volume(), 4000.0 - ngon_area(4.0, n) * 10.0), "{}", b[0].volume());
+    let val = b[0].validate();
+    assert!(val.is_valid(), "{val:?}");
+    assert_eq!(val.genus, 1);
+}
+
+#[test]
+fn extrude_revolve_slice() {
+    let s = run("RECTANG 0,0 10,10\nEXTRUDE L  5\n");
+    assert!(close(solids(&s)[0].volume(), 500.0));
+    assert!(s.ents().len() == 1, "the profile is consumed");
+    // A rectangle 2..4 × 0..10 turned about the Y axis: a tube.
+    let s = run("RECTANG 2,0 4,10\nREVOLVE L  Y 360\n");
+    let v = solids(&s)[0].volume();
+    let exact = std::f64::consts::PI * (16.0 - 4.0) * 10.0;
+    assert!((v - exact).abs() / exact < 0.01, "{v} vs {exact}");
+    // Slicing keeps both halves; the volumes add up.
+    let s = run("BOX 0,0,0 10,10,10\nSLICE L  XY 0,0,3 B\n");
+    let mut v: Vec<f64> = solids(&s).iter().map(|b| b.volume()).collect();
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    assert!(close(v[0], 300.0) && close(v[1], 700.0), "{v:?}");
+    let s = run("BOX 0,0,0 10,10,10\nSLICE L  XY 0,0,3 0,0,9\n");
+    assert_eq!(solids(&s).len(), 1);
+    assert!(close(solids(&s)[0].volume(), 700.0));
+}
+
+#[test]
+fn flatshot_and_massprop() {
+    let mut s = run("BOX 0,0,0 20,20,10\nCYLINDER 10,10,-1 4 12\nSUBTRACT 0,5  10,6  \nFLATSHOT Front 100,0\n");
+    let flat = |e: &&Entity| matches!(e.kind, EntityKind::Line { .. } | EntityKind::Polyline { .. });
+    let hidden = s.ents().iter().filter(flat).filter(|e| e.props.layer == "Hidden").count();
+    let visible = s.ents().iter().filter(flat).filter(|e| e.props.layer != "Hidden").count();
+    // Front view: the outline is one closed polyline; the hole's two silhouettes are hidden lines.
+    assert!(hidden == 2 && visible >= 1, "hidden {hidden}, visible {visible}");
+    // The front view is 20 wide and 10 high, placed at (100, 0).
+    let lines = s.ents().iter().filter(flat).map(|e| s.dwg.entity_bbox(e)).fold(Bbox2::EMPTY, |a, b| a.union(&b));
+    assert!(lines.min.approx_eq(v2(100.0, 0.0), 1e-9) && lines.max.approx_eq(v2(120.0, 10.0), 1e-9), "{lines:?}");
+    s.log.clear();
+    s.execute("MASSPROP 0,5 ").unwrap();
+    assert!(s.log[0].starts_with("Volume: "), "{:?}", s.log);
+}
+
+#[test]
+fn solids_round_trip_through_dxf() {
+    let s = run("BOX 0,0,0 20,20,10\nCYLINDER 10,10,-1 4 12\nSUBTRACT 0,5  10,6  \n");
+    let v0 = solids(&s)[0].volume();
+    for v in [crate::io::dxf::Version::R2000, crate::io::dxf::Version::R2007] {
+        let text = crate::io::dxf::write(&s.dwg, v);
+        assert!(text.contains("3DSOLID") && text.contains("AcDbModelerGeometry"));
+        let back = crate::io::dxf::read(text.as_bytes()).unwrap();
+        let EntityKind::Solid3d(b) = &back.entities[0].kind else { panic!("{:?}", back.entities[0].kind.type_name()) };
+        assert!(close(b.volume(), v0), "{} vs {v0}", b.volume());
+        assert!(b.validate().is_valid());
+    }
+    // R12 has no solids: a polyface mesh with the same volume.
+    let text = crate::io::dxf::write(&s.dwg, crate::io::dxf::Version::R12);
+    let back = crate::io::dxf::read(text.as_bytes()).unwrap();
+    let EntityKind::Mesh(m) = &back.entities[0].kind else { panic!() };
+    let polys: Vec<Vec<usize>> = m.faces.iter().map(|f| f.iter().map(|&i| i as usize).collect()).collect();
+    let solid = crate::solid::Solid::from_mesh(m.verts.clone(), polys);
+    assert!(close(solid.volume(), v0), "{} vs {v0}", solid.volume());
+}

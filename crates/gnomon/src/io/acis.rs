@@ -169,7 +169,19 @@ pub fn write_dated(s: &Solid, date: &str) -> String {
         let c = outer.iter().fold(Vec3::ZERO, |acc, &i| acc + s.verts[i]) / outer.len() as f64;
         let origin = c + n * (d - n.dot(c));
         let u = plane_frame(n).0;
-        let _ = writeln!(o, "plane-surface $-1 -1 $-1 {} {} {} {} {} {} {} {} {} forward_v I I I I #", num(origin.x), num(origin.y), num(origin.z), num(n.x), num(n.y), num(n.z), num(u.x), num(u.y), num(u.z));
+        let _ = writeln!(
+            o,
+            "plane-surface $-1 -1 $-1 {} {} {} {} {} {} {} {} {} forward_v I I I I #",
+            num(origin.x),
+            num(origin.y),
+            num(origin.z),
+            num(n.x),
+            num(n.y),
+            num(n.z),
+            num(u.x),
+            num(u.y),
+            num(u.z)
+        );
     }
     for (k, &(fp, c0, last)) in loops.iter().enumerate() {
         let next = (!last).then_some(loop0 + k + 1);

@@ -81,11 +81,7 @@ fn locally_inside(poly: &[usize], pts: &[Vec2], k: usize, m: Vec2) -> bool {
     let a = pts[poly[(k + n - 1) % n]];
     let p = pts[poly[k]];
     let b = pts[poly[(k + 1) % n]];
-    if orient2d(a, p, b) >= 0.0 {
-        orient2d(a, p, m) >= 0.0 && orient2d(p, b, m) >= 0.0
-    } else {
-        orient2d(a, p, m) >= 0.0 || orient2d(p, b, m) >= 0.0
-    }
+    if orient2d(a, p, b) >= 0.0 { orient2d(a, p, m) >= 0.0 && orient2d(p, b, m) >= 0.0 } else { orient2d(a, p, m) >= 0.0 || orient2d(p, b, m) >= 0.0 }
 }
 
 /// Join a clockwise hole into the counter-clockwise polygon by a bridge edge.
@@ -328,10 +324,12 @@ mod tests {
                 let r = rng.range(0.3, 1.0);
                 l.push(v2(r * a.cos(), r * a.sin()));
             }
-            let hole: Vec<Vec2> = (0..5).map(|i| {
-                let a = -std::f64::consts::TAU * i as f64 / 5.0;
-                v2(0.1 * a.cos(), 0.1 * a.sin())
-            }).collect();
+            let hole: Vec<Vec2> = (0..5)
+                .map(|i| {
+                    let a = -std::f64::consts::TAU * i as f64 / 5.0;
+                    v2(0.1 * a.cos(), 0.1 * a.sin())
+                })
+                .collect();
             let loops = vec![l.clone(), hole.clone()];
             let pts: Vec<Vec2> = loops.iter().flatten().copied().collect();
             let t = triangulate(&loops);

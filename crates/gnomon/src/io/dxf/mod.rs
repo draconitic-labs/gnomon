@@ -85,6 +85,16 @@ mod tests {
     }
 
     #[test]
+    fn output_is_reproducible() {
+        // The same drawing writes the same file, even across a clock tick (the sample holds
+        // a 3DSOLID, whose ACIS header carries a date).
+        let d = sample();
+        let a = write(&d, Version::R2007);
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        assert!(a == write(&d, Version::R2007));
+    }
+
+    #[test]
     fn round_trip_r12() {
         let d = sample();
         let text = write(&d, Version::R12);

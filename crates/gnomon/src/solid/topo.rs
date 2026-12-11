@@ -415,8 +415,7 @@ fn coplanar(s: &Solid, planes: &[(Vec3, f64)], f: usize, g: usize, tol: f64) -> 
     if nf.dot(ng) < 1.0 - 1e-9 {
         return false;
     }
-    s.faces[g].loops.iter().flatten().all(|&i| (nf.dot(s.verts[i]) - df).abs() <= tol)
-        && s.faces[f].loops.iter().flatten().all(|&i| (ng.dot(s.verts[i]) - dg).abs() <= tol)
+    s.faces[g].loops.iter().flatten().all(|&i| (nf.dot(s.verts[i]) - df).abs() <= tol) && s.faces[f].loops.iter().flatten().all(|&i| (ng.dot(s.verts[i]) - dg).abs() <= tol)
 }
 
 /// Merge edge-adjacent faces that lie in one plane (within `tol`) into single faces with holes.

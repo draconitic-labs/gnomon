@@ -227,7 +227,14 @@ fn write_pairs(dir: &Path, n: usize) {
             match r {
                 Ok(s) => {
                     fs::write(p.join(format!("{k}_{op}.tri.obj")), tri_obj(&s)).unwrap();
-                    ops.push(format!("\"{op}\": {{\"volume\": {:e}, \"valid\": {}, \"empty\": {}, \"faces\": {}, \"shells\": {}}}", s.volume(), s.is_empty() || s.validate().is_valid(), s.is_empty(), s.faces.len(), s.validate().shells));
+                    ops.push(format!(
+                        "\"{op}\": {{\"volume\": {:e}, \"valid\": {}, \"empty\": {}, \"faces\": {}, \"shells\": {}}}",
+                        s.volume(),
+                        s.is_empty() || s.validate().is_valid(),
+                        s.is_empty(),
+                        s.faces.len(),
+                        s.validate().shells
+                    ));
                 }
                 Err(e) => ops.push(format!("\"{op}\": {{\"error\": \"{e}\"}}")),
             }
@@ -274,7 +281,14 @@ fn write_views(dir: &Path, cases: &[(String, Solid, Option<f64>, Option<f64>)]) 
             let (r, u, w) = solid::hlr::view_frame(d, up);
             let h = s.view(v);
             let segs = |ss: &[[gnomon::math::Vec2; 2]]| ss.iter().map(|g| format!("[{:e}, {:e}, {:e}, {:e}]", g[0].x, g[0].y, g[1].x, g[1].y)).collect::<Vec<_>>().join(", ");
-            items.push(format!("  {{\"name\": \"{name}\", \"view\": \"{vn}\", \"r\": {}, \"u\": {}, \"w\": {}, \"visible\": [{}], \"hidden\": [{}]}}", vec(r), vec(u), vec(w), segs(&h.visible), segs(&h.hidden)));
+            items.push(format!(
+                "  {{\"name\": \"{name}\", \"view\": \"{vn}\", \"r\": {}, \"u\": {}, \"w\": {}, \"visible\": [{}], \"hidden\": [{}]}}",
+                vec(r),
+                vec(u),
+                vec(w),
+                segs(&h.visible),
+                segs(&h.hidden)
+            ));
         }
     }
     fs::write(dir.join("views.json"), format!("[\n{}\n]", items.join(",\n"))).unwrap();
@@ -298,7 +312,9 @@ fn write_imports(dir: &Path) {
             continue;
         };
         items.push(match r {
-            Ok(s) => format!("  {{\"file\": \"{name}\", \"validation\": {}, \"volume\": {:e}, \"area\": {:e}, \"centroid\": {}}}", validation_json(&s), s.volume(), s.area(), vec(s.mass_props().centroid)),
+            Ok(s) => {
+                format!("  {{\"file\": \"{name}\", \"validation\": {}, \"volume\": {:e}, \"area\": {:e}, \"centroid\": {}}}", validation_json(&s), s.volume(), s.area(), vec(s.mass_props().centroid))
+            }
             Err(e) => format!("  {{\"file\": \"{name}\", \"error\": \"{}\"}}", e.to_string().replace('"', "'")),
         });
     }

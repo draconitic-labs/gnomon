@@ -642,6 +642,26 @@ fn parse_simple(r: &Rec, ctx: &mut Ctx) -> Option<EntityKind> {
         }
         "HATCH" => in_ocs(r, EntityKind::Hatch(Box::new(parse_hatch(r)?))),
         "SOLID" | "TRACE" => in_ocs(r, EntityKind::Solid2d { pts: [r.p2(10), r.p2(11), r.p2(12), if r.has(13) { r.p2(13) } else { r.p2(12) }] }),
+        "3DSOLID" | "BODY" => {
+            // ACIS SAT, enciphered, in group 1 lines continued by group 3 (R2000–R2010).
+            // R2013 and later keep binary SAB in another section; those solids are skipped.
+            let mut lines: Vec<String> = Vec::new();
+            for t in r.tags.iter() {
+                match t.code {
+                    1 => lines.push(t.value.clone()),
+                    3 if !lines.is_empty() => lines.last_mut().unwrap().push_str(&t.value),
+                    _ => {}
+                }
+            }
+            if lines.is_empty() {
+                return None;
+            }
+            let text: Vec<String> = lines.iter().map(|l| super::tags::acis_decode(l)).collect();
+            match crate::io::acis::read(&text.join("\n")) {
+                Ok(solid) => EntityKind::Solid3d(Box::new(solid)),
+                Err(_) => return None,
+            }
+        }
         "3DFACE" => EntityKind::Face3d { pts: [r.p3(10), r.p3(11), r.p3(12), if r.has(13) { r.p3(13) } else { r.p3(12) }] },
         "RAY" => EntityKind::Ray { base: r.p3(10), dir: r.p3(11) },
         "XLINE" => EntityKind::XLine { base: r.p3(10), dir: r.p3(11) },

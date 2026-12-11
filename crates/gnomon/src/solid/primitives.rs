@@ -47,10 +47,12 @@ fn finite(p: Vec3) -> Result<()> {
 
 /// A ring of `n` points of radius `r` about the z axis through `c`, starting on +x.
 fn ring(c: Vec3, r: f64, n: usize) -> Vec<Vec3> {
-    (0..n).map(|i| {
-        let a = TAU * i as f64 / n as f64;
-        c + v3(r * a.cos(), r * a.sin(), 0.0)
-    }).collect()
+    (0..n)
+        .map(|i| {
+            let a = TAU * i as f64 / n as f64;
+            c + v3(r * a.cos(), r * a.sin(), 0.0)
+        })
+        .collect()
 }
 
 impl Solid {
@@ -63,24 +65,9 @@ impl Solid {
         positive("box length", d.x)?;
         positive("box width", d.y)?;
         positive("box height", d.z)?;
-        let verts = vec![
-            v3(lo.x, lo.y, lo.z),
-            v3(hi.x, lo.y, lo.z),
-            v3(hi.x, hi.y, lo.z),
-            v3(lo.x, hi.y, lo.z),
-            v3(lo.x, lo.y, hi.z),
-            v3(hi.x, lo.y, hi.z),
-            v3(hi.x, hi.y, hi.z),
-            v3(lo.x, hi.y, hi.z),
-        ];
-        let faces = vec![
-            Face::new(vec![0, 3, 2, 1]),
-            Face::new(vec![4, 5, 6, 7]),
-            Face::new(vec![0, 1, 5, 4]),
-            Face::new(vec![1, 2, 6, 5]),
-            Face::new(vec![2, 3, 7, 6]),
-            Face::new(vec![3, 0, 4, 7]),
-        ];
+        let verts =
+            vec![v3(lo.x, lo.y, lo.z), v3(hi.x, lo.y, lo.z), v3(hi.x, hi.y, lo.z), v3(lo.x, hi.y, lo.z), v3(lo.x, lo.y, hi.z), v3(hi.x, lo.y, hi.z), v3(hi.x, hi.y, hi.z), v3(lo.x, hi.y, hi.z)];
+        let faces = vec![Face::new(vec![0, 3, 2, 1]), Face::new(vec![4, 5, 6, 7]), Face::new(vec![0, 1, 5, 4]), Face::new(vec![1, 2, 6, 5]), Face::new(vec![2, 3, 7, 6]), Face::new(vec![3, 0, 4, 7])];
         Ok(Solid::new(verts, faces))
     }
 
@@ -103,13 +90,7 @@ impl Solid {
         let (y0, y1) = (p0.y, p1.y);
         // Profile triangle in the xz plane at y0 and y1.
         let verts = vec![v3(x0, y0, z0), v3(x1, y0, z0), v3(x0, y0, z1), v3(x0, y1, z0), v3(x1, y1, z0), v3(x0, y1, z1)];
-        let faces = vec![
-            Face::new(vec![0, 2, 1]),
-            Face::new(vec![3, 4, 5]),
-            Face::new(vec![0, 1, 4, 3]),
-            Face::new(vec![0, 3, 5, 2]),
-            Face::new(vec![1, 2, 5, 4]),
-        ];
+        let faces = vec![Face::new(vec![0, 2, 1]), Face::new(vec![3, 4, 5]), Face::new(vec![0, 1, 4, 3]), Face::new(vec![0, 3, 5, 2]), Face::new(vec![1, 2, 5, 4])];
         let mut s = Solid::new(verts, faces);
         orient_outward(&mut s);
         Ok(s)

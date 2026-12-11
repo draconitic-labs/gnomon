@@ -27,7 +27,13 @@ import numpy as np
 from ezdxf.entities.boundary_paths import BoundaryPathType, EdgeType
 from ezdxf.enums import TextEntityAlignment
 from ezdxf.math import ConstructionArc, Vec2, Vec3, bulge_to_arc
-from ezdxf.render import MeshBuilder, hatching
+from ezdxf.acis import api as acis
+from ezdxf.acis.mesh import flat_polygon_faces_from_body
+from ezdxf.render import MeshBuilder, MeshVertexMerger, hatching
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script's folder out
+from solid_validate import sat_walk  # noqa: E402  (also patches ezdxf's multi-shell ACIS reader)
+from exact import hatch_path_points  # noqa: E402
 
 GNOMON = Path(sys.argv[1]).resolve()
 OUT = Path(sys.argv[2] if len(sys.argv) > 2 else Path(__file__).parent / "out").resolve()
@@ -124,6 +130,12 @@ def ezdxf_geometry(entity):
     elif t in ("SOLID", "TRACE", "3DFACE"):
         v = list(entity.wcs_vertices())
         out.append(xy(v + [v[0]]))
+    elif t == "3DSOLID":
+        # ezdxf's own ACIS reader: every face loop as a polygon.
+        for body in acis.load_dxf(entity):
+            for faces in flat_polygon_faces_from_body(body):
+                for f in faces:
+                    out.append(xy(list(f) + [f[0]]))
     elif t == "HATCH":
         ocs = entity.ocs()
         z = entity.dxf.elevation.z
@@ -153,26 +165,6 @@ def ezdxf_geometry(entity):
     return out
 
 
-FINE = 1e-7  # boundary flattening for the hatch-line reference
-
-
-def ocs_bulge_points(a, b, bulge):
-    if abs(bulge) < 1e-15:
-        return [Vec3(a), Vec3(b)]
-    c, sa, ea, r = bulge_to_arc(a, b, bulge)
-    pts = list(ConstructionArc(c, r, math.degrees(sa), math.degrees(ea)).flattening(FINE))
-    if Vec3(pts[0]).isclose(Vec3(a.x, a.y, 0), abs_tol=1e-9 * max(1.0, r)):
-        return pts
-    return pts[::-1]
-
-
-def edge_ends(edge):
-    if edge.type == EdgeType.LINE:
-        return [Vec3(edge.start), Vec3(edge.end)]
-    q = [Vec3(p) for p in edge.construction_tool().flattening(1.0)]
-    return [q[0], q[-1]]
-
-
 def reference_hatch_lines(e):
     """ezdxf's hatch pattern engine on a copy of the hatch whose curved boundary edges are
     replaced by polylines flattened from the exact curves (deviation 1e-7). ezdxf intersects
@@ -181,27 +173,7 @@ def reference_hatch_lines(e):
     h = e.copy()
     h.paths.clear()
     for path in e.paths:
-        pts = []
-        if path.type == BoundaryPathType.POLYLINE:
-            vs = list(path.vertices)
-            for i in range(len(vs)):
-                a, b = vs[i], vs[(i + 1) % len(vs)]
-                seg = ocs_bulge_points(Vec2(a[0], a[1]), Vec2(b[0], b[1]), a[2])
-                pts += seg[:-1]
-        else:
-            for edge in path.edges:
-                if edge.type == EdgeType.LINE:
-                    seg = [Vec3(edge.start), Vec3(edge.end)]
-                else:
-                    seg = [Vec3(p) for p in edge.construction_tool().flattening(FINE)]
-                # Chain head to tail, turning round edges stored the other way.
-                if pts and not seg[0].isclose(pts[-1], abs_tol=1e-6) and seg[-1].isclose(pts[-1], abs_tol=1e-6):
-                    seg = seg[::-1]
-                if not pts and len(path.edges) > 1:
-                    ends = edge_ends(path.edges[1])
-                    if not any(seg[-1].isclose(q, abs_tol=1e-6) for q in ends) and any(seg[0].isclose(q, abs_tol=1e-6) for q in ends):
-                        seg = seg[::-1]
-                pts += seg[1:] if pts and seg[0].isclose(pts[-1], abs_tol=1e-6) else seg
+        pts = hatch_path_points(path)
         h.paths.add_polyline_path([(p.x, p.y) for p in pts], is_closed=True, flags=path.path_type_flags)
     return [np.array([[a.x, a.y], [b.x, b.y]]) for a, b in hatching.hatch_entity(h, jiggle_origin=False)]
 
@@ -304,7 +276,10 @@ def compare(path, label):
         if not d <= TYPE_LIMIT.get(t, LIMIT):
             fails.append(f"{t} {h}: deviation {d:.3g}")
     summary = ", ".join(f"{t} {c}" for t, (c, _) in sorted(per_type.items()))
-    log(f"| {label} | {n} | {worst:.2e} | {'PASS' if not fails else 'FAIL'} |")
+    # The largest deviation, the type it comes from and that type's limit; and the largest among the others.
+    wt = max(per_type, key=lambda t: per_type[t][1]) if per_type else "-"
+    others = max((d for t, (_, d) in per_type.items() if t != wt), default=0.0)
+    log(f"| {label} | {n} | {worst:.2e} ({wt}, limit {TYPE_LIMIT.get(wt, LIMIT):g}) | {others:.2e} | {'PASS' if not fails else 'FAIL'} |")
     for f in fails:
         log(f"|   {f} | | | |")
     return n, worst, fails, summary
@@ -319,16 +294,25 @@ def audit(path):
 def scene(doc):
     """Model space as strokes (polylines) and one filled shapely geometry. R12 has no HATCH:
     gnomon writes pattern hatches there as their lines and solid fills as SOLID trapezoids, so
-    pattern hatches count as their reference lines and fills are compared as areas."""
+    pattern hatches count as their reference lines and fills are compared as areas. Blocks,
+    dimensions and leaders are expanded, so their filled arrowheads count as fills too."""
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
 
     strokes, fills = [], []
-    for e in doc.modelspace():
+
+    def add(e):
         t = e.dxftype()
         if t in SKIP_TYPES:
-            continue
-        if t == "HATCH":
+            return
+        if t == "INSERT":
+            for ins in list(e.multi_insert()) if e.mcount > 1 else [e]:
+                for v in ins.virtual_entities():
+                    add(v)
+        elif t in ("DIMENSION", "LEADER"):
+            for v in e.virtual_entities():
+                add(v)
+        elif t == "HATCH":
             if e.dxf.solid_fill:
                 region = None
                 for loop in ezdxf_geometry(e):
@@ -338,14 +322,34 @@ def scene(doc):
                 if region is not None:
                     fills.append(region)
             elif e.pattern is not None:
-                strokes += reference_hatch_lines(e)
+                strokes.extend(reference_hatch_lines(e))
         elif t in ("SOLID", "TRACE"):
-            v = [(p.x, p.y) for p in e.wcs_vertices()]
-            quad = [v[0], v[1], v[3], v[2]] if len(v) == 4 else v
-            fills.append(Polygon(quad).buffer(0))
+            # ezdxf already returns SOLID/TRACE corners in ring order (it swaps the 3rd and 4th).
+            fills.append(Polygon([(p.x, p.y) for p in e.wcs_vertices()]).buffer(0))
         else:
-            strokes += ezdxf_geometry(e)
+            strokes.extend(ezdxf_geometry(e))
+
+    for e in doc.modelspace():
+        add(e)
     return strokes, (unary_union(fills) if fills else None)
+
+
+def r12_curve_limit(doc):
+    """R12 has no ELLIPSE or SPLINE: gnomon writes them as polylines within 1e-4 of each
+    curve's bounding-box diagonal. A circle or arc in a tilted plane is an ellipse in plan
+    and goes the same way. The bound is that, plus the reference flattening TOL."""
+    from ezdxf import bbox
+
+    def becomes_polyline(e):
+        t = e.dxftype()
+        return t in ("ELLIPSE", "SPLINE") or (t in ("CIRCLE", "ARC") and abs(Vec3(e.dxf.extrusion).normalize().z) < 1 - 1e-12)
+
+    worst = 0.0
+    for e in doc.modelspace():
+        if becomes_polyline(e):
+            b = bbox.extents([e])
+            worst = max(worst, 1e-4 * math.hypot(b.size.x, b.size.y))
+    return max(LIMIT, worst + TOL)
 
 
 def fill_deviation(a, b):
@@ -371,12 +375,35 @@ for v in ["R12", "R2000", "R2007"]:
         log(f"|   {m} | | |")
     written.append(p)
 log("\nGeometry, ezdxf flattening against gnomon's, per entity (symmetric Hausdorff distance):\n")
-log("| file | entities | max deviation | result |")
-log("|---|---|---|---|")
+log("| file | entities | largest deviation (type, its limit) | largest among other types | result |")
+log("|---|---|---|---|---|")
 total_fail = 0
 for p in written:
     _, _, f, _ = compare(p, p.name)
     total_fail += len(f)
+
+# The sample's 3D solid: its volume as ezdxf computes it from what gnomon wrote (ACIS SAT
+# in R2000/R2007, a polyface mesh in R12) against gnomon's own volume.
+# The sample solid is a 40 x 30 x 20 block minus a 48-sided prism of circumradius 8 through it.
+g_vol = 40 * 30 * 20 - 0.5 * 48 * 8**2 * math.sin(2 * math.pi / 48) * 20
+log("\n3D solid volume as ezdxf computes it from the file, against the exact volume of the sample (block minus 48-sided prism):\n")
+log("| file | ezdxf volume | exact volume | relative difference | result |")
+log("|---|---|---|---|---|")
+for p in written:
+    doc = ezdxf.readfile(p)
+    vols = []
+    for e in doc.modelspace():
+        if e.dxftype() == "3DSOLID":
+            # ezdxf parses the SAT; its mesh_from_body drops hole loops, so walk every loop.
+            vols.append(sat_walk(acis.load_dxf(e))["volume"])
+        elif e.dxftype() == "POLYLINE" and e.is_poly_face_mesh and len(list(e.vertices)) > 20:
+            # from_polyface copies vertices per face; the merger shares them, so closure is testable.
+            vols.append(MeshVertexMerger.from_polyface(e).diagnose().volume())
+    e_vol = sum(vols)
+    rel = abs(e_vol - g_vol) / g_vol
+    ok = rel < 1e-9
+    total_fail += 0 if ok else 1
+    log(f"| {p.name} | {e_vol:.10g} | {g_vol:.10g} | {rel:.1e} | {'PASS' if ok else 'FAIL'} |")
 
 
 # ---------------------------------------------------------------- direction 2
@@ -474,8 +501,8 @@ def build(version):
 
 
 log("\n## ezdxf writes, gnomon reads\n")
-log("| file | entities | max deviation | result |")
-log("|---|---|---|---|")
+log("| file | entities | largest deviation (type, its limit) | largest among other types | result |")
+log("|---|---|---|---|---|")
 for v in ["R12", "R2000", "R2004", "R2007", "R2010", "R2013", "R2018"]:
     doc = build(v)
     p = OUT / f"ezdxf_{v}.dxf"
@@ -490,8 +517,8 @@ for v in ["R12", "R2000", "R2004", "R2007", "R2010", "R2013", "R2018"]:
 
 # Re-writing what gnomon read: ezdxf files -> gnomon -> DXF -> ezdxf audit.
 log("\n## ezdxf file -> gnomon -> DXF, audited by ezdxf\n")
-log("| file | audit errors | audit fixes | geometry vs original |")
-log("|---|---|---|---|")
+log("| file | audit errors | audit fixes | geometry vs original | limit | result |")
+log("|---|---|---|---|---|---|")
 for v in ["R12", "R2000", "R2018"]:
     src = OUT / f"ezdxf_{v}.dxf"
     for ver in ["R12", "R2000", "R2007"]:
@@ -503,15 +530,17 @@ for v in ["R12", "R2000", "R2018"]:
         sa, fa = scene(ezdxf.readfile(src))
         sb, fb = scene(ezdxf.readfile(dst))
         d = max(hausdorff(sa, sb), fill_deviation(fa, fb))
-        ok = errs == 0 and d <= max(LIMIT, 1e-3)
-        if ver == "R12":
-            # R12 approximates ellipses and splines by polylines (tolerance 1e-4 of their size).
-            ok = errs == 0 and d <= 0.05
+        limit = r12_curve_limit(ezdxf.readfile(src)) if ver == "R12" else LIMIT
+        ok = errs == 0 and d <= limit
         total_fail += 0 if ok else 1
-        log(f"| {dst.name} | {errs} | {fixes} | {d:.2e} {'PASS' if ok else 'FAIL'} |")
+        log(f"| {dst.name} | {errs} | {fixes} | {d:.2e} | {limit:.2e} | {'PASS' if ok else 'FAIL'} |")
         for m in msgs:
             log(f"|   {m} | | | |")
 
-log(f"\n**{'ALL PASS' if total_fail == 0 else f'{total_fail} FAILURES'}** (deviation limit {LIMIT} drawing units; flattening tolerance {TOL}).")
+log(
+    f"\n**{'ALL PASS' if total_fail == 0 else f'{total_fail} FAILURES'}** (deviation limit {LIMIT} drawing units, "
+    f"LEADER {TYPE_LIMIT['LEADER']} for the arrowhead shape; R12 rewrites: 1e-4 of the size of each ellipse, spline and "
+    f"tilted circle or arc, which R12 stores as polylines; reference flattening tolerance {TOL})."
+)
 (OUT / "dxf_report.md").write_text("\n".join(report_lines) + "\n")
 sys.exit(1 if total_fail else 0)

@@ -112,7 +112,7 @@ pub fn apply_linetype(pts: &[Vec2], closed: bool, pattern: &[f64]) -> Vec<Vec<Ve
     }
     // Centre the pattern so both ends get a dash (AutoCAD-like appearance).
     let reps = (total / period).floor();
-    let mut s = -(total - reps * period) / 2.0 + if reps >= 1.0 { 0.0 } else { 0.0 };
+    let mut s = -(total - reps * period) / 2.0;
     if reps < 1.0 {
         return vec![path];
     }
@@ -276,9 +276,15 @@ fn render_simple(dwg: &Drawing, e: &Entity, opts: &RenderOpts, out: &mut Vec<Pri
             q.dedup_by(|a, b| a.approx_eq(*b, 1e-12));
             stroke(out, q, true, style, &[], h);
         }
-        EntityKind::Mesh(m) | EntityKind::Solid3d(m) => {
+        EntityKind::Mesh(m) => {
             for (a, b) in feature_edges(m, if opts.all_mesh_edges { -1.0 } else { 20f64.to_radians() }) {
                 stroke(out, vec![proj(m.verts[a], opts), proj(m.verts[b], opts)], false, style, &[], h);
+            }
+        }
+        EntityKind::Solid3d(b) => {
+            // Wireframe: the edges of the boundary representation.
+            for (i, j) in b.edges() {
+                stroke(out, vec![proj(b.verts[i], opts), proj(b.verts[j], opts)], false, style, &[], h);
             }
         }
         EntityKind::Polyline { pl, width, elevation } if *width > 0.0 => {

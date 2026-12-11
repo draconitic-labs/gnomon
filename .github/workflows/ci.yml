@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt -p gnomon --check
+      - run: cargo test --workspace
+      - name: Run the example scripts
+        run: |
+          cargo run --release -- run examples/bracket.scr
+          cargo run --release -- run examples/pillow_block.scr
+          cargo run --release --example library target
