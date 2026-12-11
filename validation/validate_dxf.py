@@ -362,6 +362,7 @@ def fill_deviation(a, b):
 
 
 # ---------------------------------------------------------------- direction 1
+log("# gnomon DXF validation\n")
 log("## gnomon writes, ezdxf reads\n")
 log("| file | ezdxf audit errors | audit fixes |")
 log("|---|---|---|")
