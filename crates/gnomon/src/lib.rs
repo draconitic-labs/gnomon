@@ -7,7 +7,9 @@
 //!   fillets, regions with boolean operations, hatching).
 //! - [`solid`]: polyhedral solids (primitives, extrude/revolve/sweep/loft, booleans,
 //!   mass properties, sections, hidden-line views).
+//! - [`io`]: mesh and solid exchange formats (STL, OBJ, ACIS SAT).
 
 pub mod geom;
+pub mod io;
 pub mod math;
 pub mod solid;
