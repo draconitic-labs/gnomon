@@ -95,13 +95,8 @@ pub fn boolean(a: &Solid, b: &Solid, op: BoolOp3) -> Result<Solid> {
         });
     }
     let mut last = String::new();
-    for (attempt, rel) in [1e-9, 1e-7, 1e-11].into_iter().enumerate() {
+    for rel in [1e-9, 1e-7, 1e-11] {
         let tol = rel * scale;
-        #[cfg(test)]
-        if attempt > 0 {
-            RETRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        }
-        let _ = attempt;
         match Arrangement::new(a, b, tol).run(op) {
             Ok(s) => {
                 if s.is_empty() {
@@ -115,11 +110,13 @@ pub fn boolean(a: &Solid, b: &Solid, op: BoolOp3) -> Result<Solid> {
             }
             Err(e) => last = e.to_string(),
         }
+        #[cfg(test)]
+        RETRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     Err(SolidError::InvalidResult(format!("boolean {op:?} failed: {last}")))
 }
 
-/// Number of booleans that needed a second tolerance (instrumentation for tests).
+/// Number of boolean attempts whose result failed validation (instrumentation for tests).
 #[cfg(test)]
 pub(crate) static RETRIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
