@@ -95,8 +95,13 @@ pub fn boolean(a: &Solid, b: &Solid, op: BoolOp3) -> Result<Solid> {
         });
     }
     let mut last = String::new();
-    for rel in [1e-9, 1e-7, 1e-11] {
+    for (attempt, rel) in [1e-9, 1e-7, 1e-11].into_iter().enumerate() {
         let tol = rel * scale;
+        #[cfg(test)]
+        if attempt > 0 {
+            RETRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        let _ = attempt;
         match Arrangement::new(a, b, tol).run(op) {
             Ok(s) => {
                 if s.is_empty() {
@@ -113,6 +118,10 @@ pub fn boolean(a: &Solid, b: &Solid, op: BoolOp3) -> Result<Solid> {
     }
     Err(SolidError::InvalidResult(format!("boolean {op:?} failed: {last}")))
 }
+
+/// Number of booleans that needed a second tolerance (instrumentation for tests).
+#[cfg(test)]
+pub(crate) static RETRIES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Where a point lies relative to a face.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -925,6 +934,191 @@ mod tests {
         assert!(approx(check(&u), 16.0 + 2.0 * disk, 1e-12));
         let i = a.intersect(&c).unwrap();
         assert!(approx(check(&i), disk, 1e-12));
+    }
+
+    /// A random box, cylinder, sphere or rotated box on a coarse grid, so faces
+    /// often coincide, touch, or are tangent.
+    pub(crate) fn random_solid(rng: &mut Rng, kind: usize) -> (Solid, String) {
+        let snap = |rng: &mut Rng, lo: f64, hi: f64| (rng.range(lo, hi) * 2.0).round() / 2.0;
+        match kind % 5 {
+            0 | 1 => {
+                let p = v3(snap(rng, 0.0, 3.0), snap(rng, 0.0, 3.0), snap(rng, 0.0, 3.0));
+                let s = v3(snap(rng, 0.5, 3.0).max(0.5), snap(rng, 0.5, 3.0).max(0.5), snap(rng, 0.5, 3.0).max(0.5));
+                (Solid::box_(p, p + s).unwrap(), format!("box {p:?} {s:?}"))
+            }
+            2 => {
+                let c = v3(snap(rng, 0.5, 3.0), snap(rng, 0.5, 3.0), snap(rng, 0.0, 2.5));
+                let r = [0.5, 1.0, 1.5][rng.below(3)];
+                let h = snap(rng, 0.5, 3.0).max(0.5);
+                let n = [4, 8, 12, 16, 24][rng.below(5)];
+                (Solid::cylinder(c, r, h, n).unwrap(), format!("cyl {c:?} r={r} h={h} n={n}"))
+            }
+            3 => {
+                let c = v3(snap(rng, 0.5, 3.0), snap(rng, 0.5, 3.0), snap(rng, 0.5, 3.0));
+                let r = [0.5, 1.0, 1.5][rng.below(3)];
+                let (nl, nb) = [(8, 4), (12, 6), (16, 8)][rng.below(3)];
+                (Solid::sphere(c, r, nl, nb).unwrap(), format!("sph {c:?} r={r} {nl}x{nb}"))
+            }
+            _ => {
+                let p = v3(rng.range(0.0, 3.0), rng.range(0.0, 3.0), rng.range(0.0, 3.0));
+                let s = v3(rng.range(0.5, 2.5), rng.range(0.5, 2.5), rng.range(0.5, 2.5));
+                let axis = v3(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0));
+                let ang = rng.range(0.0, 3.0);
+                let b = Solid::box_(p, p + s).unwrap().transform(&Xform3::rotate_about(p + s * 0.5, axis, ang));
+                (b, format!("rotbox {p:?} {s:?} axis {axis:?} ang {ang}"))
+            }
+        }
+    }
+
+    /// Run all three booleans and check validity and inclusion–exclusion; `Err` describes a failure.
+    pub(crate) fn check_triple(a: &Solid, b: &Solid) -> std::result::Result<(), String> {
+        let (va, vb) = (a.volume(), b.volume());
+        let vol = |op: BoolOp3| -> std::result::Result<f64, String> {
+            let s = boolean(a, b, op).map_err(|e| format!("{op:?}: {e}"))?;
+            if s.is_empty() {
+                return Ok(0.0);
+            }
+            let r = s.validate();
+            if !r.is_valid() {
+                return Err(format!("{op:?} invalid: {r}"));
+            }
+            Ok(r.volume)
+        };
+        let (vu, vi, vd) = (vol(BoolOp3::Union)?, vol(BoolOp3::Intersect)?, vol(BoolOp3::Subtract)?);
+        let scale = va.max(vb).max(1e-300);
+        if ((vu + vi) - (va + vb)).abs() > 1e-9 * scale {
+            return Err(format!("union+intersect {vu}+{vi} != {va}+{vb}"));
+        }
+        if (vd - (va - vi)).abs() > 1e-9 * scale {
+            return Err(format!("subtract {vd} != {va}-{vi}"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn random_inclusion_exclusion() {
+        let mut rng = Rng::new(20261210);
+        let mut fails = Vec::new();
+        let n = 1500;
+        let mut overlapping = 0;
+        for case in 0..n {
+            let (a, da) = random_solid(&mut rng, case);
+            let (b, db) = random_solid(&mut rng, case / 5 + case % 3);
+            if a.intersect(&b).is_ok_and(|s| !s.is_empty()) {
+                overlapping += 1;
+            }
+            if let Err(e) = check_triple(&a, &b) {
+                fails.push(format!("case {case}: A={da} B={db}: {e}"));
+            }
+        }
+        eprintln!("{overlapping} of {n} pairs overlap; retries so far {}", RETRIES.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(overlapping > n / 3);
+        assert!(fails.is_empty(), "{} of {n} failed:\n{}", fails.len(), fails.join("\n"));
+    }
+
+    #[test]
+    fn chained_booleans() {
+        let mut rng = Rng::new(99);
+        let mut fails = Vec::new();
+        for chain in 0..40 {
+            let (mut s, _) = random_solid(&mut rng, chain);
+            for step in 0..6 {
+                let (b, db) = random_solid(&mut rng, chain + step + 1);
+                if let Err(e) = check_triple(&s, &b) {
+                    fails.push(format!("chain {chain} step {step} B={db}: {e}"));
+                    break;
+                }
+                let op = [BoolOp3::Union, BoolOp3::Subtract, BoolOp3::Union, BoolOp3::Intersect][step % 4];
+                let next = boolean(&s, &b, op).unwrap();
+                if next.is_empty() {
+                    break;
+                }
+                s = next;
+            }
+        }
+        eprintln!("chained: retries so far {}", RETRIES.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(fails.is_empty(), "{} failed:\n{}", fails.len(), fails.join("\n"));
+    }
+
+    #[test]
+    fn rotated_curved_solids() {
+        let mut rng = Rng::new(5);
+        let mut fails = Vec::new();
+        for case in 0..150 {
+            let rot = |rng: &mut Rng, s: Solid| {
+                let axis = v3(rng.range(-1.0, 1.0), rng.range(-1.0, 1.0), rng.range(-1.0, 1.0));
+                let c = v3(rng.range(0.0, 2.0), rng.range(0.0, 2.0), rng.range(0.0, 2.0));
+                s.transform(&Xform3::rotate_about(c, axis, rng.range(0.0, 6.0)))
+            };
+            let (r, h, n) = (rng.range(0.5, 1.5), rng.range(1.0, 3.0), 4 + rng.below(30));
+            let base = Solid::cylinder(v3(1.0, 1.0, 0.0), r, h, n).unwrap();
+            let a = rot(&mut rng, base);
+            let other = match case % 3 {
+                0 => {
+                    let (r, nl, nb) = (rng.range(0.5, 1.5), 6 + rng.below(20), 3 + rng.below(10));
+                    Solid::sphere(v3(1.0, 1.5, 1.0), r, nl, nb).unwrap()
+                }
+                1 => {
+                    let (r0, r1, h, n) = (rng.range(0.5, 1.5), rng.range(0.0, 0.5), rng.range(1.0, 3.0), 3 + rng.below(20));
+                    Solid::cone(v3(1.5, 1.0, 0.5), r0, r1, h, n).unwrap()
+                }
+                _ => {
+                    let (n, m) = (8 + rng.below(16), 4 + rng.below(8));
+                    Solid::torus(v3(1.0, 1.0, 1.0), 1.2, 0.4, n, m).unwrap()
+                }
+            };
+            let b = rot(&mut rng, other);
+            if let Err(e) = check_triple(&a, &b) {
+                fails.push(format!("case {case}: {e}"));
+            }
+        }
+        assert!(fails.is_empty(), "{} failed:\n{}", fails.len(), fails.join("\n"));
+    }
+
+    #[test]
+    fn coaxial_and_concentric() {
+        // Coaxial cylinders sharing every other vertex, flush caps.
+        let a = Solid::cylinder(Vec3::ZERO, 1.0, 2.0, 8).unwrap();
+        let b = Solid::cylinder(Vec3::ZERO, 1.0, 2.0, 16).unwrap();
+        check_triple(&a, &b).unwrap();
+        assert!(approx(check(&a.intersect(&b).unwrap()), a.volume(), 1e-12));
+        let c = Solid::cylinder(v3(0.0, 0.0, 1.0), 1.0, 2.0, 16).unwrap();
+        check_triple(&a, &c).unwrap();
+        // Concentric spheres of different resolutions.
+        let s1 = Solid::sphere(Vec3::ZERO, 1.0, 12, 6).unwrap();
+        let s2 = Solid::sphere(Vec3::ZERO, 1.0, 24, 12).unwrap();
+        check_triple(&s1, &s2).unwrap();
+        let s3 = Solid::sphere(Vec3::ZERO, 0.5, 12, 6).unwrap();
+        let shell = s2.subtract(&s3).unwrap();
+        assert_eq!(shell.validate().shells, 2);
+        check_triple(&shell, &a).unwrap();
+    }
+
+    #[test]
+    fn near_tolerance_offsets_and_far_coordinates() {
+        let mut fails = Vec::new();
+        for &eps in &[0.0, 1e-14, 1e-12, 1e-10, 1e-9, 1e-8, 1e-6] {
+            let a = bx(0.0, 0.0, 0.0, 1.0, 1.0, 1.0);
+            let b = bx(1.0 + eps, 0.25, 0.25 - eps, 2.0, 0.75, 1.0 + eps);
+            if let Err(e) = check_triple(&a, &b) {
+                fails.push(format!("touch eps={eps}: {e}"));
+            }
+            let b = bx(1.0 - eps, 0.25, 0.25, 2.0, 0.75, 0.75);
+            if let Err(e) = check_triple(&a, &b) {
+                fails.push(format!("overlap eps={eps}: {e}"));
+            }
+            let c = Solid::cylinder(v3(0.5, 0.5, eps), 0.3, 1.0 - 2.0 * eps, 16).unwrap();
+            if let Err(e) = check_triple(&a, &c) {
+                fails.push(format!("cyl eps={eps}: {e}"));
+            }
+        }
+        let far = Xform3::translate(v3(1e6, -2e6, 3e5));
+        let a = Solid::cylinder(Vec3::ZERO, 1.0, 2.0, 24).unwrap().transform(&far);
+        let b = bx(-0.5, -2.0, 0.5, 0.5, 2.0, 1.5).transform(&far);
+        if let Err(e) = check_triple(&a, &b) {
+            fails.push(format!("far: {e}"));
+        }
+        assert!(fails.is_empty(), "{}", fails.join("\n"));
     }
 
     #[test]

@@ -16,7 +16,7 @@ use super::primitives::orient_outward;
 use super::topo;
 use super::{Face, Result, Solid, SolidError, newell};
 use crate::geom::region::Region;
-use crate::math::{Vec2, Vec3, Xform3, ocs_axes, polygon_area, v2, v3};
+use crate::math::{Vec2, Vec3, Xform3, ocs_axes, polygon_area, v3};
 use std::f64::consts::TAU;
 
 /// The region's loops flattened to points, without repeated or collinear points.
@@ -486,7 +486,7 @@ pub fn regular_polygon(c: Vec2, r: f64, n: usize, start_angle: f64) -> Vec<Vec2>
 mod tests {
     use super::*;
     use crate::geom::polyline::Polyline2;
-    use crate::math::approx;
+    use crate::math::{approx, v2};
     use std::f64::consts::PI;
 
     fn check(s: &Solid) -> f64 {
