@@ -1,0 +1,16 @@
+[package]
+name = "gnomon"
+description = "A computer-aided design system in pure Rust with zero dependencies: 2D drafting, dimensions, hatching, blocks, 3D solids, DXF/SVG/PDF/STL/OBJ."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Deliberately empty: the geometry kernel, drawing database, solid modeller,
+# file formats and command language are all written in this crate.
+[dependencies]
+
+[[bin]]
+name = "gnomon"
+path = "src/bin/gnomon.rs"
