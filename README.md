@@ -3,95 +3,41 @@
 [![CI](https://github.com/draconitic-labs/gnomon/actions/workflows/ci.yml/badge.svg)](https://github.com/draconitic-labs/gnomon/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A computer-aided design system in pure Rust with no dependencies. It covers 2D drafting, editing, dimensions, hatching, blocks, paper-space layouts and plotting, 3D solid modelling with hidden-line views, and DXF, SVG, PDF, STL, OBJ and ACIS SAT files.
+Draft a part, turn its outline into a solid and plot a dimensioned sheet. gnomon is a CAD program and a Rust library. Its single crate handles the geometry, drawing database, file formats and rendering without external dependencies.
 
-You drive it with AutoCAD-style commands, typed in a shell or run from a script, or call it from Rust as a library. Every part of it is in one crate: the geometry kernel, the drawing database, the solid modeller, the file formats, the renderer and the PDF writer, deflate compression included.
+Use AutoCAD-style commands in a shell or script. There's no graphical interface.
 
 ![A bracket drawn by examples/bracket.scr: filleted plate, slots, centre lines, dimensions, a leader and a hatched section, on an A3 sheet with a title block](docs/images/bracket-sheet.png)
 
-![Front, top, right and isometric hidden-line views of a pillow block, modelled as a solid by examples/pillow_block.scr and drawn with FLATSHOT](docs/images/pillow-block-views.png)
+## Install and draw the bracket
 
-A gnomon is the part of a sundial that casts the shadow. To Greek geometers it was also the carpenter's square.
+From the repository root, install with Rust 1.85 or later. Copy the script into an empty directory so its output won't overwrite the checked-in examples.
 
-## What it does
-
-**2D drafting:**
-- **Drawing:** lines, polylines with arcs and widths, circles (centre, 2P, 3P, TTR), arcs, ellipses, NURBS splines, rectangles with fillets or chamfers, polygons, donuts, points, rays, construction lines, solids, text and multiline text in a drafting stroke font, blocks with attributes, and arrays of inserts.
-- **Editing:** MOVE, COPY, ROTATE, SCALE, MIRROR, OFFSET, TRIM, EXTEND, FILLET, CHAMFER, BREAK, JOIN, LENGTHEN, STRETCH, EXPLODE, rectangular and polar ARRAY, DIVIDE, MEASURE, PEDIT, MATCHPROP, ERASE, OOPS.
-- **Regions:** booleans that keep arcs as true arcs, boundary detection from a picked point, area and mass properties.
-- **Annotation:** linear, aligned, radius, diameter, angular, ordinate, baseline and continued dimensions under dimension styles, leaders, and hatching with 17 patterns (ANSI31 to ANSI38 among them) or solid fill.
-- **Properties:** layers, colours (ACI and true colour), linetypes, lineweights, text styles and units.
-- **Plotting:** paper-space layouts with clipped viewports, plotted at true scale to PDF and SVG.
-
-**3D solids:**
-- **Making solids:** box, wedge, cylinder, cone, sphere, torus and pyramid; EXTRUDE (with taper), REVOLVE and SWEEP from 2D profiles.
-- **Combining and cutting:** UNION, SUBTRACT and INTERSECT; SLICE and SECTION; 3DMOVE, ROTATE3D and MIRROR3D.
-- **Measuring and viewing:** MASSPROP for volume, centroid, inertia tensor and principal moments; FLATSHOT hidden-line views from any of the ten standard directions.
-- **The modeller:** solids are boundary representations with planar faces. Curved shapes are faceted to a chord tolerance, the FACETDEV variable.
-
-**Files:**
-
-| Format | Read | Write |
-|---|---|---|
-| DXF, ASCII and binary | R12 to R2018 | R12, R2000, R2007 |
-| PDF | | vector, true scale, compressed |
-| SVG | | vector, true scale |
-| STL, ASCII and binary | yes | yes |
-| Wavefront OBJ | yes | yes |
-| ACIS SAT 7.0 | planar faces | yes |
-
-In DXF, solids travel as 3DSOLID entities carrying enciphered SAT. R12 has no ELLIPSE, SPLINE, HATCH or 3DSOLID. When writing R12, gnomon turns ellipses and splines into polylines within 1e-4 of their size (circles and arcs in tilted planes too, as they are ellipses in plan), hatches into their lines or SOLID fills, and solids into polyface meshes.
-
-## How far to trust it
-
-Each check compares gnomon with an independent program reading the same file or running on the same input, or with a closed-form result. Commands to reproduce them are in [docs/VALIDATION.md](docs/VALIDATION.md), with the full reports.
-
-| Check | Reference | Result |
-| --- | --- | --- |
-| DXF that gnomon writes, R12, R2000, R2007 | ezdxf 1.4.5 `audit()` | 0 errors, 0 fixes |
-| Geometry of every entity in those files | ezdxf's own construction of each entity | 1.0e-4, the flattening tolerance; leader arrowheads 5.7e-3, a convention: ezdxf draws them narrower |
-| DXF that ezdxf writes, R12 to R2018, ASCII and binary | read by gnomon, against ezdxf's construction | 1.4e-4; leader arrowheads 4.0e-4 |
-| ezdxf files read and rewritten by gnomon in each version | ezdxf `audit()` and geometry against the original | 0 audit errors; 1.4e-4, and in R12 within the polyline tolerance of each curve (4.4e-3 on a 45-unit spline) |
-| Solid stored as 3DSOLID in DXF | volume from ezdxf's ACIS parser, against the exact volume | 1.8e-16 relative; R12 polyface 1.7e-14 |
-| FILLET, CHAMFER, TRIM, EXTEND, CIRCLE TTR, ARRAY, transforms | closed-form tangency, distance and position | within 7.1e-15, most exact |
-| OFFSET of a slot outline, outside and inside | Shapely's mitred buffer, closed-form area | 1.5e-7, the size of the arc flattening on both sides; area 1.6e-9 relative |
-| Dimensions | ezdxf `get_measurement()` | equal within 4e-15 |
-| Hatch from a picked point, region mass properties | closed form; Green's theorem | 2.3e-9 relative; 3e-11 relative |
-| Solid booleans, 200 random pairs × 3 operations | manifold3d on the same triangles | 1.7e-15 of the volumes |
-| Solid mass properties: volume, area, centroid, inertia tensor, 21 solids | trimesh | within 1.5e-14 relative |
-| Sections and slices, 84 cuts | manifold3d `slice` and `split_by_plane` | areas 1.3e-15 of the diagonal², volumes 4.2e-15 relative |
-| Hidden-line views, 53 views | ray casting of every edge, sampled along its length | 0 disagreements in 44,672 samples |
-| SAT files | ezdxf's ACIS parser: topology counts and volume | all equal; 1.5e-14 relative |
-| STL and OBJ, both directions | trimesh and manifold3d | watertight, consistently wound; 5.1e-15 relative |
-| PDF sheets at 1:1 | page size, content matrix, and lines measured on 300 dpi rasters | page size to 0.01 pt, 72/25.4 pt per mm, edges within 0.033 mm |
-| PDF and SVG output | poppler, MuPDF and Inkscape | no ink more than 2 px from another renderer's |
-| A drawing plotted by gnomon and by ezdxf's matplotlib backend | raster comparison | no ink more than 3 px of 1600 from the other's |
-
-182 unit and property tests run in CI on Linux, Windows and macOS. Among them, inclusion–exclusion identities hold to 1e-9 on 1,500 seeded random boolean pairs.
-
-Found along the way: ezdxf 1.4.5 cannot load an ACIS lump with more than one shell, as a solid with a void has. The validator patches that one call (`Shell.restore_common`, entities.py line 332).
-
-## Install
-
-Rust 1.85 or later:
-
-```
+```sh
 cargo install --path crates/gnomon
+mkdir demo
+cp examples/bracket.scr demo/
+gnomon run demo/bracket.scr
+gnomon info demo/bracket.dxf
 ```
 
-## Use
+Look beside the script for `bracket.dxf`, the A3 sheet in `bracket.pdf` and a view of the model in `bracket-model.svg`. The `info` report lists layers, blocks, entities, solids, layouts and extents.
 
-```
-gnomon run examples/bracket.scr                  # run a command script (writes DXF, PDF, SVG as the script says)
-gnomon run part.scr -o part.pdf                  # and plot model space to a sheet
-gnomon convert drawing.dxf drawing.pdf --layout Sheet      # a layout at 1:1
-gnomon convert drawing.dxf drawing.svg --model --paper A3   # model space fitted to a sheet
-gnomon convert drawing.dxf old.dxf --version R12
-gnomon info examples/pillow_block.dxf            # version, layers, blocks, entity counts, solids, extents
-gnomon shell drawing.dxf                         # type commands, one complete command per line
+## Plot or convert a drawing
+
+Use `--layout Sheet` to plot the bracket's named layout at 1:1. Use `--model --paper A3` to fit model space to an A3 sheet.
+
+```sh
+gnomon convert demo/bracket.dxf drawing.pdf --layout Sheet
+gnomon convert demo/bracket.dxf drawing.svg --model --paper A3
+gnomon convert demo/bracket.dxf old.dxf --version R12
 ```
 
-A script is what you would type at a command line: a space or a new line ends an input, and a blank line is Enter.
+For an existing drawing, `gnomon shell drawing.dxf` takes one complete command per line. To run a script and plot model space in one pass, use `gnomon run part.scr -o part.pdf`.
+
+## Write a script
+
+A space or newline ends an input. A blank line means Enter. Here the blank line finishes the hatch before the dimension command starts.
 
 ```
 ; a plate with rounded corners, a hole, a hatch and a dimension
@@ -104,7 +50,11 @@ SAVE R2000 plate.dxf
 PLOT plate.pdf A4 Fit
 ```
 
-Solids work the same way. From [examples/pillow_block.scr](examples/pillow_block.scr):
+## Model a solid
+
+[The pillow block script](examples/pillow_block.scr) extrudes a rounded base, adds a cylinder and cuts three holes. `MASSPROP` measures the result. `FLATSHOT` draws the visible and hidden edges from a chosen direction.
+
+![Front, top, right and isometric hidden-line views of a pillow block, modelled as a solid by examples/pillow_block.scr and drawn with FLATSHOT](docs/images/pillow-block-views.png)
 
 ```
 RECTANG F 5 0,0 80,40
@@ -127,6 +77,9 @@ MASSPROP 40,0
 FLATSHOT SEiso 280,0
 ```
 
+<details>
+<summary>Mass properties of the finished block</summary>
+
 ```
 Volume: 37036.5383
 Surface area: 11833.2091
@@ -138,7 +91,11 @@ Radii of gyration: X: 25.4793  Y: 46.5456  Z: 50.6985
 Principal moments about centroid: I: 6646890.0295  J: 18398377.6917  K: 21123380.9527
 ```
 
-As a library, see [crates/gnomon/examples/library.rs](crates/gnomon/examples/library.rs):
+</details>
+
+## Call gnomon from Rust
+
+Run `cargo run --release --example library` from the repository root to write `plate.dxf`, `plate.pdf` and `plate.stl` in the current directory. The [full Rust example](crates/gnomon/examples/library.rs) includes imports and error handling.
 
 ```rust
 let mut s = Session::new(Drawing::new());
@@ -151,7 +108,11 @@ println!("volume {}", plate.mass_props().volume);
 let iso = plate.view(View::IsoSE); // visible and hidden 2D segments
 ```
 
-### Commands
+## Commands
+
+The drafting tools keep circular arcs intact in region operations. Pick a point to trace a boundary, then fill it with a solid colour or one of 17 hatch patterns. Paper-space layouts support clipped viewports.
+
+For solids, `FACETDEV` controls the chord tolerance when approximating curved surfaces with planar faces. `FLATSHOT` offers ten standard views.
 
 | Group | Commands |
 |---|---|
@@ -163,15 +124,56 @@ let iso = plate.view(View::IsoSE); // visible and hidden 2D segments
 | 3D | BOX, WEDGE, CYLINDER, CONE, SPHERE, TORUS, PYRAMID, EXTRUDE, REVOLVE, SWEEP, UNION, SUBTRACT, INTERSECT, SLICE, SECTION, 3DMOVE, ROTATE3D, MIRROR3D, FLATSHOT, IMPORT, STLOUT |
 | Layouts and files | LAYOUT, MODEL, MVIEW, MSPACE, PSPACE, ZOOM, PAN, NEW, OPEN, SAVE, EXPORT, PLOT, PURGE, SCRIPT |
 
-The usual aliases work (L, C, TR, F, DLI, EXT, ...), as do keyword abbreviations from their capitals (`CE` for `CEnter`).
+Short names such as `L`, `C`, `TR`, `F`, `DLI` and `EXT` work too. For keywords, type the capital letters, as in `CE` for `CEnter`.
 
-## Limits
+## Files and limits
 
-- Solids have planar faces. Curved surfaces are facets, so SAT import refuses curved ACIS geometry.
-- DXF R2013 and later store solids as binary SAB, which gnomon does not read: those 3DSOLIDs are skipped and counted in the read report. So are entity types it does not model, such as MLINE, IMAGE, TABLE and MULTILEADER.
-- Text is drawn in gnomon's own stroke font, not TrueType.
-- No DWG, and no graphical interface: the command line, scripts and the library are the ways in.
+| Format | Read | Write |
+|---|---|---|
+| DXF, ASCII and binary | R12 to R2018 | R12, R2000, R2007 |
+| PDF | | vector, true scale, compressed |
+| SVG | | vector, true scale |
+| STL, ASCII and binary | yes | yes |
+| Wavefront OBJ | yes | yes |
+| ACIS SAT 7.0 | planar faces | yes |
+
+- **DXF R12** lacks ellipses, splines, hatches and 3D solids. gnomon flattens ellipses and splines to polylines within 1e-4 of their size. The same applies to tilted circles and arcs. Hatches become lines or SOLID fills, and solids become polyface meshes.
+- **DXF solids** use enciphered SAT in `3DSOLID` entities. R2013 and later use binary SAB. gnomon skips those solids and lists them in the read report alongside unsupported entities such as MLINE, IMAGE, TABLE and MULTILEADER.
+- **SAT** import accepts planar faces only. Curved ACIS geometry is rejected.
+- **Text** uses gnomon's own stroke font. TrueType and DWG are unsupported.
+
+## Validation
+
+CI runs 182 unit and property tests on Linux, Windows and macOS. For 1,500 seeded pairs of solids, the Boolean operations satisfy inclusion–exclusion to 1e-9. [Validation reports and commands](docs/VALIDATION.md) show how to repeat the comparisons.
+
+<details>
+<summary>Geometry, file compatibility and rendering measurements</summary>
+
+| Check | Reference | Result |
+| --- | --- | --- |
+| DXF that gnomon writes, R12, R2000, R2007 | ezdxf 1.4.5 `audit()` | 0 errors, 0 fixes |
+| Geometry of every entity in those files | ezdxf's own construction of each entity | 1.0e-4, the flattening tolerance, leader arrowheads 5.7e-3, because ezdxf draws them narrower |
+| DXF that ezdxf writes, R12 to R2018, ASCII and binary | read by gnomon, against ezdxf's construction | 1.4e-4, leader arrowheads 4.0e-4 |
+| ezdxf files read and rewritten by gnomon in each version | ezdxf `audit()` and geometry against the original | 0 audit errors, 1.4e-4, and in R12 within the polyline tolerance of each curve (4.4e-3 on a 45-unit spline) |
+| Solid stored as 3DSOLID in DXF | volume from ezdxf's ACIS parser, against the exact volume | 1.8e-16 relative, R12 polyface 1.7e-14 |
+| FILLET, CHAMFER, TRIM, EXTEND, CIRCLE TTR, ARRAY, transforms | closed-form tangency, distance and position | within 7.1e-15, most exact |
+| OFFSET of a slot outline, outside and inside | Shapely's mitred buffer, closed-form area | 1.5e-7, the size of the arc flattening on both sides, area 1.6e-9 relative |
+| Dimensions | ezdxf `get_measurement()` | equal within 4e-15 |
+| Hatch from a picked point, region mass properties | Closed form and Green's theorem | 2.3e-9 relative, 3e-11 relative |
+| Solid booleans, 200 random pairs × 3 operations | manifold3d on the same triangles | 1.7e-15 of the volumes |
+| Volume, area, centroid and inertia of 21 solids | trimesh | within 1.5e-14 relative |
+| Sections and slices, 84 cuts | manifold3d `slice` and `split_by_plane` | areas 1.3e-15 of the diagonal², volumes 4.2e-15 relative |
+| Hidden-line views, 53 views | ray casting of every edge, sampled along its length | 0 disagreements in 44,672 samples |
+| SAT files | Topology counts and volume from ezdxf's ACIS parser | all equal, 1.5e-14 relative |
+| STL and OBJ, both directions | trimesh and manifold3d | watertight, consistently wound, 5.1e-15 relative |
+| PDF sheets at 1:1 | page size, content matrix, and lines measured on 300 dpi rasters | page size to 0.01 pt, 72/25.4 pt per mm, edges within 0.033 mm |
+| PDF and SVG output | poppler, MuPDF and Inkscape | no ink more than 2 px from another renderer's |
+| A drawing plotted by gnomon and by ezdxf's matplotlib backend | raster comparison | no ink more than 3 px of 1600 from the other's |
+
+The validator patches one call in ezdxf 1.4.5 (`Shell.restore_common`, `entities.py` line 332). That version cannot load an ACIS lump with several shells, such as a solid with a void.
+
+</details>
 
 ## License
 
-MIT
+[MIT](LICENSE)
