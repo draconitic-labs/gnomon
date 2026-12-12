@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ${{ matrix.os }}
@@ -12,14 +15,16 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
       - run: cargo fmt -p gnomon --check
-      - run: cargo test --workspace
+      - run: cargo test --locked --workspace
       - name: Run the example scripts
         run: |
-          cargo run --release -- run examples/bracket.scr
-          cargo run --release -- run examples/pillow_block.scr
-          cargo run --release --example library target
+          cargo run --locked --release -- run examples/bracket.scr
+          cargo run --locked --release -- run examples/pillow_block.scr
+          cargo run --locked --release --example library target
