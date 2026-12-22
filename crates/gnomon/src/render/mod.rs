@@ -439,15 +439,18 @@ pub fn plot_model(dwg: &Drawing, paper: Vec2, margin: f64, scale: Option<f64>, w
 /// Plot a paper-space layout: its own entities at 1:1 plus each viewport's model view, clipped.
 pub fn plot_layout(dwg: &Drawing, layout: &Layout) -> Sheet {
     let mut prims = Vec::new();
+    // Layout units to millimetres.
+    let to_mm = Xform2::scale(layout.unit, layout.unit);
     for vp in &layout.viewports {
-        let view = vp.model_to_paper();
+        let view = to_mm * vp.model_to_paper();
         let rect = vp.paper_rect();
+        let rect = Bbox2::new(rect.min * layout.unit, rect.max * layout.unit);
         let opts = RenderOpts { paper: true, tol: 0.02, view, clip: Some(rect), ltscale: 1.0 / vp.scale().max(1e-12), hidden_layers: vp.frozen_layers.clone(), ..Default::default() };
         for p in render(dwg, &dwg.entities, &opts) {
             prims.extend(clip_prim(&p, &rect));
         }
     }
-    let opts = RenderOpts { paper: true, tol: 0.02, ..Default::default() };
+    let opts = RenderOpts { paper: true, tol: 0.02, view: to_mm, ..Default::default() };
     prims.extend(render(dwg, &layout.entities, &opts));
     Sheet { size: layout.paper, prims }
 }

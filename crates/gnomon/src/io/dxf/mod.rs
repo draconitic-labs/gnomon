@@ -126,4 +126,27 @@ mod tests {
         assert!(pts.iter().any(|p| p.approx_eq(v2(-7.0, 0.0), 1e-12)) && pts.iter().any(|p| p.approx_eq(v2(-5.0, 2.0), 1e-12)), "{pts:?}");
         assert!(c.at(0.5).y > 0.0);
     }
+
+    #[test]
+    fn inch_layout_plots_at_paper_size() {
+        // An ARCH D sheet set up in inches: groups 44 and 45 stay in millimetres, the border line
+        // and the viewport are in inches.
+        let dxf = "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n0\n\
+                   0\nLINE\n67\n1\n8\n0\n10\n1\n20\n1\n11\n35\n21\n1\n\
+                   0\nVIEWPORT\n67\n1\n8\n0\n10\n18\n20\n12\n40\n20\n41\n10\n69\n2\n12\n5\n22\n0\n45\n10\n0\nENDSEC\n\
+                   0\nSECTION\n2\nOBJECTS\n0\nLAYOUT\n100\nAcDbPlotSettings\n44\n914.4\n45\n609.6\n72\n0\n\
+                   100\nAcDbLayout\n1\nARCH D\n71\n1\n10\n0\n20\n0\n11\n36\n21\n24\n0\nENDSEC\n0\nEOF\n";
+        let d = read(dxf.as_bytes()).unwrap();
+        let check = |d: &Drawing| {
+            let l = &d.layouts[0];
+            assert_eq!((l.paper, l.unit), (v2(914.4, 609.6), 25.4));
+            let sheet = crate::render::plot_layout(d, l);
+            assert_eq!(sheet.size, v2(914.4, 609.6));
+            let b = crate::render::prims_bbox(&sheet.prims);
+            // The border runs from 1 to 35 inches; the 1:1 viewport puts the model line at y = 12 inches.
+            assert!(b.min.approx_eq(v2(25.4, 25.4), 1e-9) && b.max.approx_eq(v2(889.0, 304.8), 1e-9), "{b:?}");
+        };
+        check(&d);
+        check(&read(write(&d, Version::R2000).as_bytes()).unwrap());
+    }
 }
