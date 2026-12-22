@@ -204,7 +204,7 @@ pub struct Block {
 /// A paper-space viewport onto model space.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Viewport {
-    /// Centre and size on the sheet (paper units, millimetres).
+    /// Centre and size on the sheet, in the layout's units.
     pub center: Vec2,
     pub width: f64,
     pub height: f64,
@@ -236,6 +236,8 @@ pub struct Layout {
     pub name: String,
     /// Sheet size in millimetres.
     pub paper: Vec2,
+    /// Millimetres per unit of the layout's viewports and entities: 1, or 25.4 for an inch layout.
+    pub unit: f64,
     pub margins: f64,
     pub viewports: Vec<Viewport>,
     pub entities: Vec<Entity>,
@@ -245,7 +247,7 @@ pub struct Layout {
 
 impl Layout {
     pub fn new(name: &str, w: f64, h: f64) -> Layout {
-        Layout { name: name.into(), paper: v2(w, h), margins: 10.0, viewports: Vec::new(), entities: Vec::new(), handle: 0, block_handle: 0 }
+        Layout { name: name.into(), paper: v2(w, h), unit: 1.0, margins: 10.0, viewports: Vec::new(), entities: Vec::new(), handle: 0, block_handle: 0 }
     }
 }
 

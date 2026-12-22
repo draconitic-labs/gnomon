@@ -133,6 +133,7 @@ pub fn read_with_report(bytes: &[u8]) -> Result<(Drawing, ReadReport), DxfError>
         name: String,
         block_record: u64,
         paper: Vec2,
+        unit: f64,
         order: i64,
     }
     let mut layout_infos: Vec<LayoutInfo> = Vec::new();
@@ -141,16 +142,17 @@ pub fn read_with_report(bytes: &[u8]) -> Result<(Drawing, ReadReport), DxfError>
             if r.kind == "LAYOUT" {
                 let ps = r.subclass("AcDbPlotSettings");
                 let lay = r.subclass("AcDbLayout");
-                let units = if ps.i(72, 1) == 0 { 25.4 } else { 1.0 };
-                let mut paper = v2(ps.f(44, 0.0), ps.f(45, 0.0)) * units;
+                // The sheet size is in millimetres whatever the plot units; the limits are in layout units.
+                let unit = if ps.i(72, 1) == 0 { 25.4 } else { 1.0 };
+                let mut paper = v2(ps.f(44, 0.0), ps.f(45, 0.0));
                 if matches!(ps.i(73, 0), 1 | 3) {
                     paper = v2(paper.y, paper.x);
                 }
                 let lim = lay.p2(11) - lay.p2(10);
                 if (paper.x <= 0.0 || paper.y <= 0.0) && lim.x > 0.0 && lim.y > 0.0 {
-                    paper = lim;
+                    paper = lim * unit;
                 }
-                layout_infos.push(LayoutInfo { name: lay.s(1).to_string(), block_record: lay.get(330).map(|t| t.handle()).unwrap_or(0), paper, order: lay.i(71, 0) });
+                layout_infos.push(LayoutInfo { name: lay.s(1).to_string(), block_record: lay.get(330).map(|t| t.handle()).unwrap_or(0), paper, unit, order: lay.i(71, 0) });
             }
         }
     }
@@ -204,11 +206,12 @@ pub fn read_with_report(bytes: &[u8]) -> Result<(Drawing, ReadReport), DxfError>
     // Assemble layouts.
     let mut layouts: Vec<Layout> = Vec::new();
     if layout_infos.is_empty() && (!paper_entities.is_empty() || paper_blocks.contains_key("$paper_space")) {
-        layout_infos.push(LayoutInfo { name: "Layout1".into(), block_record: 0, paper: d.header.limmax - d.header.limmin, order: 1 });
+        layout_infos.push(LayoutInfo { name: "Layout1".into(), block_record: 0, paper: d.header.limmax - d.header.limmin, unit: 1.0, order: 1 });
     }
     for li in &layout_infos {
         let bname = ctx.block_record_names.get(&li.block_record).map(|s| s.to_ascii_lowercase()).unwrap_or_else(|| "*paper_space".into());
         let mut lay = Layout::new(&li.name, li.paper.x.max(1.0), li.paper.y.max(1.0));
+        lay.unit = li.unit;
         lay.handle = 0;
         let mut ents: Vec<Entity> = paper_blocks.remove(&bname).unwrap_or_default();
         if bname == "*paper_space" || layout_infos.len() == 1 {
