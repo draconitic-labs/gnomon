@@ -514,7 +514,7 @@ pub fn write(dwg: &Drawing, v: Version) -> String {
             w.s(3, n);
             w.h(350, *h);
         }
-        let layout_obj = |w: &mut Writer, name: &str, handle: u64, record: u64, paper: Vec2, order: i64, ext: (Vec2, Vec2)| {
+        let layout_obj = |w: &mut Writer, name: &str, handle: u64, record: u64, paper: Vec2, unit: f64, order: i64, ext: (Vec2, Vec2)| {
             w.s(0, "LAYOUT");
             w.h(5, handle);
             w.h(330, d_layout);
@@ -534,7 +534,7 @@ pub fn write(dwg: &Drawing, v: Version) -> String {
             w.f(142, 1.0);
             w.f(143, 1.0);
             w.i(70, if order == 0 { 1712 } else { 688 });
-            w.i(72, 1);
+            w.i(72, if unit == 25.4 { 0 } else { 1 });
             w.i(73, 0);
             w.i(74, if order == 0 { 1 } else { 5 });
             w.s(7, "");
@@ -547,7 +547,7 @@ pub fn write(dwg: &Drawing, v: Version) -> String {
             w.i(70, 1);
             w.i(71, order);
             w.p2(10, 0.0, 0.0);
-            w.p2(11, paper.x, paper.y);
+            w.p2(11, paper.x / unit, paper.y / unit);
             w.p3(12, 0.0, 0.0, 0.0);
             w.p3(14, ext.0.x, ext.0.y, 0.0);
             w.p3(15, ext.1.x, ext.1.y, 0.0);
@@ -558,10 +558,10 @@ pub fn write(dwg: &Drawing, v: Version) -> String {
             w.i(76, 0);
             w.h(330, record);
         };
-        layout_obj(&mut w, "Model", model_layout, blocks[0].record, v2(420.0, 297.0), 0, (emin, emax));
+        layout_obj(&mut w, "Model", model_layout, blocks[0].record, v2(420.0, 297.0), 1.0, 0, (emin, emax));
         for (i, n) in lnames.iter().enumerate() {
-            let paper = d.layouts.get(i).map(|l| l.paper).unwrap_or(v2(420.0, 297.0));
-            layout_obj(&mut w, n, layout_handles[i], blocks[1 + i].record, paper, i as i64 + 1, (Vec2::ZERO, paper));
+            let (paper, unit) = d.layouts.get(i).map(|l| (l.paper, l.unit)).unwrap_or((v2(420.0, 297.0), 1.0));
+            layout_obj(&mut w, n, layout_handles[i], blocks[1 + i].record, paper, unit, i as i64 + 1, (Vec2::ZERO, paper * (1.0 / unit)));
         }
         w.s(0, "ENDSEC");
     }
@@ -573,7 +573,8 @@ pub fn write(dwg: &Drawing, v: Version) -> String {
 fn layout_entities(d: &Drawing, i: usize) -> Vec<Entity> {
     let Some(l) = d.layouts.get(i) else { return Vec::new() };
     let mut out = Vec::new();
-    let sheet = ViewportEnt { center: l.paper * 0.5, width: l.paper.x, height: l.paper.y, view_center: l.paper * 0.5, view_height: l.paper.y, id: 1 };
+    let size = l.paper * (1.0 / l.unit);
+    let sheet = ViewportEnt { center: size * 0.5, width: size.x, height: size.y, view_center: size * 0.5, view_height: size.y, id: 1 };
     out.push(Entity::new(EntityKind::Viewport(Box::new(sheet))));
     for (k, vp) in l.viewports.iter().enumerate() {
         let ve = ViewportEnt { center: vp.center, width: vp.width, height: vp.height, view_center: vp.view_center, view_height: vp.view_height, id: k as i32 + 2 };
