@@ -274,7 +274,10 @@ fn dimension(d: &mut Drawing, c: &Check, k: f64, b: Bbox2, s: f64, inch: bool, r
     }
     let mut top: Vec<Group> = Vec::new();
     let mut side: Vec<Group> = Vec::new();
-    let join = |v: &mut Vec<Group>, key: (f64, f64), p: Vec2, r: f64, ang: f64, better: &dyn Fn(Vec2, Vec2) -> bool| match v.iter_mut().find(|g| (g.key.0 - key.0).abs() <= tol && (g.key.1 - key.1).abs() <= tol) {
+    let join = |v: &mut Vec<Group>, key: (f64, f64), p: Vec2, r: f64, ang: f64, better: &dyn Fn(Vec2, Vec2) -> bool| match v
+        .iter_mut()
+        .find(|g| (g.key.0 - key.0).abs() <= tol && (g.key.1 - key.1).abs() <= tol)
+    {
         Some(g) => {
             g.n += 1;
             if better(p, g.p) {

@@ -5,16 +5,49 @@
 
 Draft a part, turn its outline into a solid and plot a dimensioned sheet. gnomon is a CAD program and a Rust library. Its single crate handles the geometry, drawing database, file formats and rendering without external dependencies.
 
-Use AutoCAD-style commands in a shell or script. There's no graphical interface.
+It also finds what would stop a DXF being cut, repairs it, puts dimensions on it and prints it full size.
+
+**[Open a DXF in your browser](https://draconitic.com/gnomon/)**, with nothing to install. The page runs this program on your own computer.
+
+[![A motor plate open in the browser: size, cut length, pierces and holes on the right](docs/images/browser.png)](https://draconitic.com/gnomon/)
+
+In a terminal, use AutoCAD-style commands in a shell or script.
 
 ![A bracket drawn by examples/bracket.scr: filleted plate, slots, centre lines, dimensions, a leader and a hatched section, on an A3 sheet with a title block](docs/images/bracket-sheet.png)
 
-## Install and draw the bracket
+## Install
 
-From the repository root, install with Rust 1.85 or later. Copy the script into an empty directory so its output won't overwrite the checked-in examples.
+[Download the program](https://github.com/draconitic-labs/gnomon/releases/latest) for Linux, macOS or Windows, or build it with Rust 1.85 or later:
 
 ```sh
-cargo install --path crates/gnomon
+cargo install --git https://github.com/draconitic-labs/gnomon gnomon
+```
+
+For Node, and for Claude and other MCP clients, there is [a package](crates/gnomon-web/npm/README.md) with the same checks and drawing tools.
+
+## Check a part before it's cut
+
+```sh
+gnomon check part.dxf                          # what would stop it being cut
+gnomon check part.dxf --fix part-repaired.dxf  # and a repaired copy
+gnomon sheet part.dxf part.pdf                 # a dimensioned drawing
+gnomon template part.dxf full-size.pdf         # 1:1 over ordinary paper
+```
+
+```
+part.dxf
+  size    130 mm x 70 mm
+  cut     585.82 mm, 5 pierces, 1 outline(s), 4 hole(s)
+  PROBLEM 1 gap, 0.08 mm. The outline stops short of closing, so a machine can't tell the part from the scrap.
+```
+
+`check` finds gaps, lines drawn twice or lying on others, specks, shapes that cross, text that isn't lines, loose middles, circles made of straight lines, missing units and a sheet edge drawn round the parts. It exits with 1 when a file has a problem. [The test parts](crates/gnomon/tests/parts) come with their right answers, for trying any checker on.
+
+## Draw the bracket
+
+From the repository root, copy the script into an empty directory so its output won't overwrite the checked-in examples.
+
+```sh
 mkdir demo
 cp examples/bracket.scr demo/
 gnomon run demo/bracket.scr
@@ -144,7 +177,7 @@ Short names such as `L`, `C`, `TR`, `F`, `DLI` and `EXT` work too. For keywords,
 
 ## Validation
 
-CI runs 182 unit and property tests on Linux, Windows and macOS. For 1,500 seeded pairs of solids, the Boolean operations satisfy inclusion–exclusion to 1e-9. [Validation reports and commands](docs/VALIDATION.md) show how to repeat the comparisons.
+CI runs 192 unit and property tests on Linux, Windows and macOS. For 1,500 seeded pairs of solids, the Boolean operations satisfy inclusion–exclusion to 1e-9. [Validation reports and commands](docs/VALIDATION.md) show how to repeat the comparisons.
 
 <details>
 <summary>Geometry, file compatibility and rendering measurements</summary>

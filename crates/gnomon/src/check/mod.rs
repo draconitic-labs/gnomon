@@ -602,7 +602,10 @@ impl Check {
         let len = |v: f64| self.show(v, inch);
         let (a, b): (String, &str) = match f.kind {
             "empty" => ("Nothing here to cut".into(), "The file opened, but it holds no lines, arcs or curves on a visible layer."),
-            "gap" => (format!("{}, {}", many("gap", "gaps"), if n == 1 { len(f.value) } else { format!("up to {}", len(f.value)) }), "The outline stops short of closing, so a machine can't tell the part from the scrap."),
+            "gap" => (
+                format!("{}, {}", many("gap", "gaps"), if n == 1 { len(f.value) } else { format!("up to {}", len(f.value)) }),
+                "The outline stops short of closing, so a machine can't tell the part from the scrap.",
+            ),
             "open" => (many("open path", "open paths"), "These ends touch nothing. Right for an engraved line or a slit, wrong for an outline."),
             "duplicate" => (format!("{}, {}", many("line drawn twice", "lines drawn twice"), len(f.value)), "The same cut is made again, and paid for again."),
             "overlap" => (format!("{}, {}", many("line lies on another", "lines lie on others"), len(f.value)), "Part of the cut would be made twice."),

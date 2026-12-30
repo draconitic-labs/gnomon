@@ -4,3 +4,5 @@
 *.pyc
 /.cargo/
 /crates/gnomon-web/page/gnomon.wasm
+/crates/gnomon-web/npm/gnomon.wasm
+/crates/gnomon-web/npm/LICENSE

@@ -46,8 +46,16 @@ fn every_part_measures_as_worked_out() {
 
 #[test]
 fn planted_faults_are_found_and_sound_parts_pass() {
-    let planted =
-        [("17-small-gap", "gap"), ("18-drawn-twice", "duplicate"), ("19-overlap", "overlap"), ("20-crumbs", "speck"), ("21-live-text", "text"), ("22-no-units", "units"), ("23-hole-over-the-edge", "crossing"), ("24-loose-middle", "island")];
+    let planted = [
+        ("17-small-gap", "gap"),
+        ("18-drawn-twice", "duplicate"),
+        ("19-overlap", "overlap"),
+        ("20-crumbs", "speck"),
+        ("21-live-text", "text"),
+        ("22-no-units", "units"),
+        ("23-hole-over-the-edge", "crossing"),
+        ("24-loose-middle", "island"),
+    ];
     for (file, ..) in answers() {
         let c = look(&open(&file));
         match planted.iter().find(|p| file.starts_with(p.0)) {

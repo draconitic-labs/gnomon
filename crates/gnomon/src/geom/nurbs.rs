@@ -205,7 +205,14 @@ impl Nurbs2 {
         }
         let (d, span) = self.de_boor(u, 1);
         let (lo, hi) = (self.knots[span], self.knots[span + 1]);
-        let h = if hi > lo { hi - lo } else { return { let d = self.derivs(u, 1); (d[0], d[1]) } };
+        let h = if hi > lo {
+            hi - lo
+        } else {
+            return {
+                let d = self.derivs(u, 1);
+                (d[0], d[1])
+            };
+        };
         let a = (u - lo) / h;
         let ((p0, w0), (p1, w1)) = (d[p - 1], d[p]);
         let (pt, w) = (p0 * (1.0 - a) + p1 * a, w0 * (1.0 - a) + w1 * a);

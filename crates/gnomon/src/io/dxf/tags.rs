@@ -167,8 +167,7 @@ pub fn tokenize_mending(bytes: &[u8], mended: &mut Vec<(usize, String)>) -> Resu
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     // Lines end in LF, CR LF, or (from Mac programs) a lone CR.
     let (cr, lf, both) = (text.matches('\r').count(), text.matches('\n').count(), text.matches("\r\n").count());
-    let lines: Vec<&str> =
-        if cr - both > lf { text.split('\r').map(|l| l.strip_prefix('\n').unwrap_or(l)).collect() } else { text.split('\n').map(|l| l.trim_end_matches('\r')).collect() };
+    let lines: Vec<&str> = if cr - both > lf { text.split('\r').map(|l| l.strip_prefix('\n').unwrap_or(l)).collect() } else { text.split('\n').map(|l| l.trim_end_matches('\r')).collect() };
     let mut out = Vec::with_capacity(lines.len() / 2);
     let mut i = 0;
     while i < lines.len() {
@@ -190,7 +189,16 @@ pub fn tokenize_mending(bytes: &[u8], mended: &mut Vec<(usize, String)>) -> Resu
                 break;
             };
             if mended.len() < 200 {
-                mended.push((i + 1, if cl.is_empty() { "a blank line where a code belongs".into() } else if code.is_some() { "a code with no value".into() } else { format!("{cl:?} where a code belongs") }));
+                mended.push((
+                    i + 1,
+                    if cl.is_empty() {
+                        "a blank line where a code belongs".into()
+                    } else if code.is_some() {
+                        "a code with no value".into()
+                    } else {
+                        format!("{cl:?} where a code belongs")
+                    },
+                ));
             }
             if k < i {
                 // The value before this line was really the next code.

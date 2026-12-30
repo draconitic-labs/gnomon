@@ -125,20 +125,19 @@ impl App {
         self.opts.unit = a.num("unit").filter(|u| *u > 0.0);
         self.inch = a.on("inch");
         self.opts.gap = a.num("gap").unwrap_or(2.0).clamp(0.0, 1000.0);
-        self.opts.roles = a
-            .0
-            .iter()
-            .filter(|x| x.0 == "role")
-            .filter_map(|x| x.1.rsplit_once('\t'))
-            .map(|(n, r)| {
-                let role = match r {
-                    "mark" => Role::Mark,
-                    "note" => Role::Note,
-                    _ => Role::Cut,
-                };
-                (n.to_string(), role)
-            })
-            .collect();
+        self.opts.roles =
+            a.0.iter()
+                .filter(|x| x.0 == "role")
+                .filter_map(|x| x.1.rsplit_once('\t'))
+                .map(|(n, r)| {
+                    let role = match r {
+                        "mark" => Role::Mark,
+                        "note" => Role::Note,
+                        _ => Role::Cut,
+                    };
+                    (n.to_string(), role)
+                })
+                .collect();
         self.report()
     }
 

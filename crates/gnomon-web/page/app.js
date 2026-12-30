@@ -520,6 +520,37 @@
   $("sheet-dxf").onclick = () => save("sheet", sheetArgs("dxf"), stem() + "-sheet.dxf", "application/dxf");
   $("tile-pdf").onclick = () => save("template", { ...paper("tile-paper"), title: stem() }, stem() + "-full-size.pdf", "application/pdf");
 
+  // ---- a drawing in a link ----
+  // #draw= holds commands, #dxf= a whole small file, packed. Neither is sent to the server.
+  const through = async (stream, data) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(stream)).arrayBuffer());
+  const LONGEST = 24000;
+  $("link").onclick = async () => {
+    try {
+      const packed = await through(new CompressionStream("deflate-raw"), await engine.ask("save", { as: "dxf", version: "R2000", code: $("save-unit").value }));
+      let s = ""; for (let i = 0; i < packed.length; i += 8192) s += String.fromCharCode(...packed.subarray(i, i + 8192));
+      const code = btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      if (code.length > LONGEST) return $("link-hint").textContent = "This drawing is too big for a link. Save the file and send that.";
+      $("save-box").hidePopover?.();
+      copy(new URL("./", base).href + "#name=" + encodeURIComponent(stem()) + "&dxf=" + code, "Copied. Whoever opens the link sees this drawing.");
+    } catch (e) { trouble(e); }
+  };
+  async function fromLink(hash) {
+    const name = (hash.get("name") || (hash.has("draw") ? "part" : "drawing")).slice(0, 80) + ".dxf";
+    if (hash.has("dxf")) {
+      const raw = Uint8Array.from(atob(hash.get("dxf").replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+      return open(name, await through(new DecompressionStream("deflate-raw"), raw));
+    }
+    const inch = /^in/i.test(hash.get("unit") || "");
+    await engine.json("fresh", { inch: inch ? 1 : 0 });
+    const lines = hash.get("draw").split(/[;\n]/).map(l => l.trim()).filter(Boolean);
+    let wrong = "";
+    for (const l of lines) { try { await engine.json("command", l + "\n\n"); } catch (e) { wrong ||= `${l}: ${e.message.replace(/^line \d+: /, "")}`; } }
+    // Kept as a file, so that Undo and Stop have something to go back to.
+    const made = new Uint8Array(await engine.ask("save", { as: "dxf", version: "R2000", code: inch ? 1 : 4 }));
+    await open(name, made);
+    if (wrong) say("One line of the link didn’t work. " + wrong);
+  }
+
   // ---- the bar ----
   $("open").onclick = () => $("file").click();
   const take = async f => { if (f) open(f.name, new Uint8Array(await f.arrayBuffer())); };
@@ -590,12 +621,17 @@
     $("paper").value = $("tile-paper").value = pap;
     doc.inch = prefersInch(); fields();
     const sample = tool.dataset.sample || "motor-plate";
-    try {
+    let note = "";
+    if (hash.get("dxf") || hash.get("draw")) try { await fromLink(hash); fields(); } catch { note = "The drawing in this link is damaged. It may have been cut short."; }
+    if (!doc.report) try {
       const bytes = own.sample ? own.sample[sample] : new Uint8Array(await (await fetch(own.samples + sample + ".dxf")).arrayBuffer());
       await open(sample + ".dxf", bytes, true);
-      fields();
-      const t = hash.has("cost") ? "cost" : ["check", "layers", "draw", "sheet", "print", "cost"].find(t => hash.has(t)) || first;
-      if (t && t !== "check") setTab(t);
+      fields(); if (note) say(note);
     } catch (e) { say(e.message); }
+    {
+      const t = hash.has("cost") ? "cost" : ["check", "layers", "draw", "sheet", "print", "cost"].find(t => hash.get(t) === "") || hash.get("tab") || first;
+      if ($("t-" + t) && t !== "check" && doc.report) setTab(t);
+    }
+    addEventListener("hashchange", () => location.reload());
   })();
 })();

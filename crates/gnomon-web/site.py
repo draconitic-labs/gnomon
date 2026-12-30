@@ -32,7 +32,7 @@ PAGES = {
 gnomon check part.dxf --fix part-repaired.dxf
 gnomon sheet part.dxf part.pdf
 gnomon template part.dxf full-size.pdf --paper letter</code></pre>
-<p>gnomon is written in Rust with no other libraries. <a href="{GIT}">The source is on GitHub</a>. <a href="/gnomon/gnomon.html" download>This page as one file</a> works with no internet.</p>
+<p><a href="{GIT}/releases/latest">Download it</a> for Linux, macOS or Windows, or build it with the first line. gnomon is written in Rust with no other libraries, and <a href="{GIT}">the source is on GitHub</a>. For Claude and other MCP clients there’s <a href="{GIT}/blob/main/crates/gnomon-web/npm/README.md">a package</a> that checks, repairs and draws parts. <a href="/gnomon/gnomon.html" download="gnomon.html">This page as one file</a> works with no internet.</p>
 <h2>On your own site</h2>
 <p>Put your rates in the Cost tab and press “Copy code for a website”. Your customers drop in a DXF, see what’s wrong with it, repair it, and see your price.</p>"""),
     "open-contours": dict(
@@ -52,7 +52,7 @@ gnomon template part.dxf full-size.pdf --paper letter</code></pre>
         body="""<p>Two copies of a line look like one. The machine cuts both, which burns the edge, takes longer and costs more. They usually come from exporting a view of a solid, where the front and back edges land on each other, or from copying a shape onto itself.</p>
 <p>Open your DXF above. Doubled lines are drawn thick and red, and the list says how much extra cutting they are. Repair keeps one of each, including where a long line covers only part of another.</p>
 <h2>In the program you drew it in</h2>
-<ul><li>AutoCAD: <code>OVERKILL</code>.</li><li>LightBurn: ungroup, then Edit, Delete duplicates (Alt+D). It finds shapes that are exactly alike, so a line lying along part of another stays. <a href="https://docs.lightburnsoftware.com/2.2/Reference/DeleteDuplicates">LightBurn’s page</a>.</li></ul>"""),
+<ul><li>AutoCAD: <code>OVERKILL</code>. It also joins lines that partly overlap. <a href="https://help.autodesk.com/cloudhelp/2027/ENU/AutoCAD-Core/files/GUID-0916FE53-F816-4C40-AA5E-5E8CBFD7F73F.htm">Autodesk’s page</a>.</li><li>LightBurn: ungroup, then Edit, Delete duplicates (Alt+D). It finds shapes that are exactly alike, so a line lying along part of another stays. <a href="https://docs.lightburnsoftware.com/2.2/Reference/DeleteDuplicates">LightBurn’s page</a>.</li></ul>"""),
     "wrong-size": dict(
         lead="Open your file, choose its units or type its width, and save.",
         title="DXF opens at the wrong size: 25.4 times too big or small", link="It opens tiny, or enormous",
@@ -77,7 +77,7 @@ gnomon template part.dxf full-size.pdf --paper letter</code></pre>
         body="""<p>Text in a DXF is stored as words and a font name. A cutting program either skips it or swaps the font. To engrave it, the letters have to be lines.</p>
 <p>Open your DXF above, leave “Turn the text into lines” ticked, press Repair and save. The letters become single strokes, which suit a pen, a scribe or a laser score. They aren’t closed outlines, so for letters cut out of the sheet, convert the text to outlines in the program where you have the font.</p>
 <h2>In the program you drew it in</h2>
-<ul><li>AutoCAD: <code>TXTEXP</code>, from Express Tools.</li><li>Inkscape: Path, Object to Path.</li></ul>"""),
+<ul><li>AutoCAD: <code>TXTEXP</code>, one of the Express Tools. <a href="https://help.autodesk.com/cloudhelp/2027/ENU/AutoCAD-Core/files/GUID-80BE94B9-2ECE-438E-AEF8-984F7D27E0F9.htm">Autodesk’s page</a>.</li><li>Inkscape: select the text and press Ctrl+Shift+C. <a href="https://inkscape.org/doc/keys.html">Inkscape’s page</a>.</li></ul>"""),
     "round-circles": dict(
         lead="Open your file, press Repair and save.",
         title="Circles in a DXF turned into short straight lines", link="Circles come out as many short lines",
@@ -145,7 +145,7 @@ def write(slug, p):
 <div class="gn-about">
 {body}
 </div>
-<!-- next-door -->
+<div class="gn-next" data-next-door="gnomon"></div><script src="/next-door.js" defer></script>
 </main>
 {footer}
 </body>

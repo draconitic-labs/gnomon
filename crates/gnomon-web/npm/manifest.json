@@ -1,0 +1,28 @@
+{
+  "manifest_version": "0.3",
+  "name": "gnomon",
+  "display_name": "gnomon",
+  "version": "0.2.0",
+  "description": "Check, repair, dimension and draw DXF files for laser, plasma, waterjet and router cutting.",
+  "long_description": "Ask what is wrong with a DXF, have it repaired, put dimensions on it, or describe a flat part and get back a DXF to cut and a dimensioned PDF. Everything runs on your computer.",
+  "author": { "name": "Draconitic Labs", "url": "https://draconitic.com" },
+  "homepage": "https://draconitic.com/gnomon/",
+  "repository": { "type": "git", "url": "https://github.com/draconitic-labs/gnomon.git" },
+  "support": "https://github.com/draconitic-labs/gnomon/issues",
+  "icon": "icon.png",
+  "license": "MIT",
+  "keywords": ["dxf", "cad", "laser cutting", "cnc", "waterjet", "sheet metal"],
+  "server": {
+    "type": "node",
+    "entry_point": "cli.mjs",
+    "mcp_config": { "command": "node", "args": ["${__dirname}/cli.mjs", "mcp"] }
+  },
+  "tools": [
+    { "name": "check_dxf", "description": "Measure a DXF and find what would stop it being cut" },
+    { "name": "repair_dxf", "description": "Close gaps, take out doubled lines and specks, and write a new DXF" },
+    { "name": "draw_part", "description": "Draw a flat part and write it as a DXF and a dimensioned PDF" },
+    { "name": "dimension_dxf", "description": "Make a dimensioned drawing of a flat part" },
+    { "name": "print_full_size", "description": "Make a PDF of a DXF at exactly 1:1 over ordinary paper" }
+  ],
+  "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "node": ">=18" } }
+}
