@@ -177,7 +177,7 @@ Short names such as `L`, `C`, `TR`, `F`, `DLI` and `EXT` work too. For keywords,
 
 ## Validation
 
-CI runs 192 unit and property tests on Linux, Windows and macOS. For 1,500 seeded pairs of solids, the Boolean operations satisfy inclusion–exclusion to 1e-9. [Validation reports and commands](docs/VALIDATION.md) show how to repeat the comparisons.
+CI runs 193 unit and property tests on Linux, Windows and macOS. For 1,500 seeded pairs of solids, the Boolean operations satisfy inclusion–exclusion to 1e-9. [Validation reports and commands](docs/VALIDATION.md) show how to repeat the comparisons.
 
 <details>
 <summary>Geometry, file compatibility and rendering measurements</summary>

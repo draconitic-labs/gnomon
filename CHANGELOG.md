@@ -1,3 +1,8 @@
+## Unreleased
+
+- `gnomon check` mentions corners whose ends are a hair apart (0.004 to 0.01 mm). They count as closed, and `--fix` joins them.
+- Lengths under 0.01 in are shown to four decimals.
+
 ## 0.2.0
 
 - `gnomon check` finds what would stop a DXF being cut: gaps, lines drawn twice, specks, crossing shapes, text that isn't lines, loose middles, a sheet edge drawn round the parts. It measures size, cut length, pierces and holes. `--fix` writes a repaired copy.
