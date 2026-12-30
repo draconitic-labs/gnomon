@@ -1,4 +1,4 @@
-## Unreleased
+## 0.2.1
 
 - `gnomon check` mentions corners whose ends are a hair apart (0.004 to 0.01 mm). They count as closed, and `--fix` joins them.
 - Lengths under 0.01 in are shown to four decimals.

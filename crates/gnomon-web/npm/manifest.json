@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "gnomon",
   "display_name": "gnomon",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Check, repair, dimension and draw DXF files for laser, plasma, waterjet and router cutting.",
   "long_description": "Ask what is wrong with a DXF, have it repaired, put dimensions on it, or describe a flat part and get back a DXF to cut and a dimensioned PDF. Everything runs on your computer.",
   "author": { "name": "Draconitic Labs", "url": "https://draconitic.com" },
