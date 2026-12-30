@@ -1,6 +1,6 @@
 {
   "name": "gnomon-dxf",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Check, repair, dimension and draw DXF files for laser, plasma, waterjet and router cutting. A command, a library and an MCP server, with no dependencies.",
   "keywords": ["dxf", "cad", "laser-cutting", "cnc", "waterjet", "plasma", "sheet-metal", "dimensions", "pdf", "mcp", "mcp-server"],
   "homepage": "https://draconitic.com/gnomon/",
