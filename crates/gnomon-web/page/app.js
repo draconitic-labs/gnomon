@@ -46,7 +46,10 @@
   const canvas = $("canvas"), stage = $("stage"), ctx = canvas.getContext("2d");
   const view = { s: 1, x: 0, y: 0, w: 1, h: 1, fit: 1 };
   const css = getComputedStyle(document.documentElement), ink = {};
-  for (const [k, v] of Object.entries({ cut: "--gn-cut", part: "--gn-part", mark: "--gn-mark", note: "--gn-note", wrong: "--gn-wrong", look: "--gn-look", pick: "--gn-pick", paper: "--gn-stage" })) ink[k] = css.getPropertyValue(v).trim() || "#ccc";
+  const inks = () => { for (const [k, v] of Object.entries({ cut: "--gn-cut", part: "--gn-part", mark: "--gn-mark", note: "--gn-note", wrong: "--gn-wrong", look: "--gn-look", pick: "--gn-pick", paper: "--gn-stage" })) ink[k] = css.getPropertyValue(v).trim() || "#ccc"; };
+  inks();
+  // WebKit can run this before the stylesheet has arrived.
+  if (document.readyState !== "complete") addEventListener("load", () => { inks(); redraw(); });
   const GROUPS = ["part", "outline", "hole", "open", "mark", "note", "doubled", "speck", "words", "fill"];
 
   // The program sends path operations as 32-bit numbers measured from a nearby origin.
