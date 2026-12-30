@@ -333,6 +333,7 @@
   // What can be put right, by the finding it answers.
   const FIX = {
     gap: { key: "gaps", label: n => "Close gaps up to", field: "gap" },
+    loose: { key: "join", label: () => "Join the ends", on: true },
     duplicate: { key: "doubles", label: () => "Take out lines that lie on others" },
     overlap: { key: "doubles", label: () => "Take out lines that lie on others" },
     speck: { key: "specks", label: f => "Take out " + many(f.count, "speck") },
@@ -351,7 +352,7 @@
       let field = null;
       if (x.field === "gap") { field = make("input", { className: "gn-small", value: num(doc.gap), inputMode: "decimal", ariaLabel: "Largest gap to close, " + u() }); field.onchange = () => { const v = typed(field.value); if (v !== null && v >= 0) { doc.gap = toMm(v); reset(); } else field.value = num(doc.gap); }; field = make("span", {}, field, " " + u()); }
       if (x.field === "unit") { field = make("select", { ariaLabel: "Units" }, ...[["1", "millimetres"], ["25.4", "inches"], ["10", "centimetres"], ["1000", "metres"]].map(([value, t]) => new Option(t, value, false, +value === r.check.unit_mm))); field.onchange = () => { doc.unit = +field.value; reset(); }; }
-      add(x.key, x.label(f), f.level !== "note", field);
+      add(x.key, x.label(f), x.on ?? f.level !== "note", field);
     }
     if (doc.gap === 0 && !rows.has("gaps")) doc.gap = 2;
     const needed = rows.size > 0;

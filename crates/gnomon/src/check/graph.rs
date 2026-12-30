@@ -34,7 +34,7 @@ pub struct Loop {
     pub facets: usize,
 }
 
-const NONE: usize = usize::MAX;
+pub(super) const NONE: usize = usize::MAX;
 
 /// Points in square cells, for finding near neighbours.
 struct Grid {
@@ -70,7 +70,7 @@ impl Check {
         !self.pieces[i].shared && self.pieces[i].n[0] != NONE
     }
 
-    fn degrees(&self) -> Vec<u32> {
+    pub(super) fn degrees(&self) -> Vec<u32> {
         let mut d = vec![0u32; self.nodes.len()];
         for i in 0..self.pieces.len() {
             if self.live(i) {

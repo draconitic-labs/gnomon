@@ -485,6 +485,26 @@ impl Check {
             let paths = self.paths.iter().filter(|p| !p.closed).count();
             self.add("open", Level::Problem, paths.max(1), open.len() as f64, String::new(), open);
         }
+        // Corners taken as closed whose ends are a hair apart.
+        let deg = self.degrees();
+        let mut loose: std::collections::BTreeMap<usize, Mark> = std::collections::BTreeMap::new();
+        for (i, p) in self.pieces.iter().enumerate() {
+            for e in 0..2 {
+                let k = p.n[e];
+                if k == graph::NONE || deg[k] != 2 {
+                    continue;
+                }
+                let (at, end) = (self.nodes[k], self.end((i, e)));
+                let d = at.dist(end);
+                if d * self.unit > 0.004 && loose.get(&k).is_none_or(|m| m.v < d) {
+                    loose.insert(k, Mark { p: at, q: Some(end), v: d });
+                }
+            }
+        }
+        if !loose.is_empty() {
+            let widest = loose.values().fold(0.0f64, |w, m| w.max(m.v));
+            self.add("loose", Level::Note, loose.len(), widest, String::new(), loose.into_values().collect());
+        }
         // The same line cut twice.
         let same: Vec<Mark> = self.extras.iter().filter(|e| e.same).map(|e| spot(e.curve.at(e.curve.t_max() * 0.5), e.len)).collect();
         if !same.is_empty() {
@@ -590,7 +610,7 @@ impl Check {
     pub fn show(&self, v: f64, inch: bool) -> String {
         let mm = v * self.unit;
         if inch {
-            return format!("{} in", decimal(mm / 25.4, 3, true, '.'));
+            return format!("{} in", decimal(mm / 25.4, if mm < 0.254 { 4 } else { 3 }, true, '.'));
         }
         if mm >= 10_000.0 { format!("{} m", decimal(mm / 1000.0, 2, true, '.')) } else { format!("{} mm", decimal(mm, if mm < 10.0 { 3 } else { 2 }, true, '.')) }
     }
@@ -605,6 +625,10 @@ impl Check {
             "gap" => (
                 format!("{}, {}", many("gap", "gaps"), if n == 1 { len(f.value) } else { format!("up to {}", len(f.value)) }),
                 "The outline stops short of closing, so a machine can't tell the part from the scrap.",
+            ),
+            "loose" => (
+                format!("{}, {}", many("corner doesn't quite meet", "corners don't quite meet"), if n == 1 { len(f.value) } else { format!("up to {}", len(f.value)) }),
+                "Most programs take this as closed. A strict one won't. Repair joins the ends.",
             ),
             "open" => (many("open path", "open paths"), "These ends touch nothing. Right for an engraved line or a slit, wrong for an outline."),
             "duplicate" => (format!("{}, {}", many("line drawn twice", "lines drawn twice"), len(f.value)), "The same cut is made again, and paid for again."),

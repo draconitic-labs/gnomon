@@ -167,3 +167,20 @@ fn a_line_that_ends_on_one_and_is_met_by_others_keeps_its_ends() {
     assert!((area - 400.0 * 280.0).abs() < 1e-6, "{area}");
     assert_eq!(kinds(&c), ["branch"]);
 }
+
+/// Ends a hundredth of a millimetre apart count as met, but the reader is told, and a repair closes them.
+#[test]
+fn a_corner_that_does_not_quite_meet_is_mentioned() {
+    let lines = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n";
+    let line = |a: (f64, f64), b: (f64, f64)| format!("0\nLINE\n8\n0\n10\n{}\n20\n{}\n11\n{}\n21\n{}\n", a.0, a.1, b.0, b.1);
+    let side = |g: f64| [line((0.0, 0.0), (100.0, 0.0)), line((100.0, 0.0), (100.0, 60.0)), line((100.0, 60.0), (0.0, 60.0)), line((0.0, 60.0), (0.0, g))].concat();
+    let one = |g: f64| format!("0\nLWPOLYLINE\n8\n0\n90\n5\n70\n0\n10\n0\n20\n0\n10\n100\n20\n0\n10\n100\n20\n60\n10\n0\n20\n60\n10\n0\n20\n{g}\n");
+    for (body, told) in [(side(0.009), true), (one(0.009), true), (side(0.001), false), (side(0.0), false)] {
+        let d = dxf::read(format!("{lines}{body}0\nENDSEC\n0\nEOF\n").as_bytes()).unwrap();
+        let c = look(&d);
+        assert_eq!((kinds(&c).contains(&"loose"), c.parts), (told, 1));
+        assert!(c.findings.iter().all(|f| f.level == Level::Note));
+        let fixed = look(&repair(&d, &c, &Options::default(), &Repair::default()));
+        assert_eq!(kinds(&fixed), Vec::<&str>::new());
+    }
+}
