@@ -42,17 +42,35 @@ pub fn is_simple(k: &EntityKind) -> bool {
 
 /// Expand `e` (transformed by `x`) into simple entities.
 pub fn expand(dwg: &Drawing, e: &Entity, x: &Xform2, depth: u32) -> Vec<Entity> {
-    let mut out = Vec::new();
+    expand_noting(dwg, e, x, depth).into_iter().map(|p| p.0).collect()
+}
+
+/// Like [`expand`], telling for each part whether it came from annotation (a dimension, leader or
+/// hatch), at whatever depth of block that was.
+pub fn expand_noting(dwg: &Drawing, e: &Entity, x: &Xform2, depth: u32) -> Vec<(Entity, bool)> {
+    let mut out = Out { parts: Vec::new(), note: false };
     expand_into(dwg, e, x, depth, &mut out);
-    out
+    out.parts
 }
 
-fn push(out: &mut Vec<Entity>, kind: EntityKind, props: &Props, x: &Xform2, handle: Handle) {
+struct Out {
+    parts: Vec<(Entity, bool)>,
+    note: bool,
+}
+
+fn push(out: &mut Out, kind: EntityKind, props: &Props, x: &Xform2, handle: Handle) {
     let k = if *x == Xform2::IDENTITY { kind } else { kind.transform(x) };
-    out.push(Entity { handle, props: props.clone(), kind: k });
+    out.parts.push((Entity { handle, props: props.clone(), kind: k }, out.note));
 }
 
-fn expand_into(dwg: &Drawing, e: &Entity, x: &Xform2, depth: u32, out: &mut Vec<Entity>) {
+fn expand_into(dwg: &Drawing, e: &Entity, x: &Xform2, depth: u32, out: &mut Out) {
+    let outer = out.note;
+    out.note |= matches!(e.kind, EntityKind::Dimension(_) | EntityKind::Leader(_) | EntityKind::Hatch(_));
+    expand_kind(dwg, e, x, depth, out);
+    out.note = outer;
+}
+
+fn expand_kind(dwg: &Drawing, e: &Entity, x: &Xform2, depth: u32, out: &mut Out) {
     if depth > MAX_DEPTH {
         return;
     }

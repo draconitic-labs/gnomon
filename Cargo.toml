@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/gnomon"]
+members = ["crates/gnomon", "crates/gnomon-web"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"
@@ -16,3 +16,12 @@ codegen-units = 4
 
 [profile.test]
 opt-level = 1
+
+# The browser build: small, and one unit so that it optimises as a whole.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

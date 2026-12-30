@@ -1,6 +1,6 @@
 //! DXF reader: R12 through R2018 ASCII and binary files.
 
-use super::tags::{DxfError, Tag, tokenize, unescape_unicode};
+use super::tags::{DxfError, Tag, not_dxf, tokenize_mending, unescape_unicode};
 use crate::geom::*;
 use crate::math::*;
 use crate::model::*;
@@ -14,6 +14,8 @@ pub struct ReadReport {
     /// Entity types skipped, with counts.
     pub skipped: BTreeMap<String, usize>,
     pub entities: usize,
+    /// Damaged places that were read past: line number and what was there.
+    pub mended: Vec<(usize, String)>,
 }
 
 /// One entity or object record: its type and its tags (without the leading 0 group).
@@ -91,7 +93,11 @@ pub fn read(bytes: &[u8]) -> Result<Drawing, DxfError> {
 }
 
 pub fn read_with_report(bytes: &[u8]) -> Result<(Drawing, ReadReport), DxfError> {
-    let mut tags = tokenize(bytes)?;
+    let mut mended = Vec::new();
+    if let Some(what) = not_dxf(bytes) {
+        return Err(DxfError { msg: what.into(), at: 1 });
+    }
+    let mut tags = tokenize_mending(bytes, &mut mended)?;
     for t in tags.iter_mut() {
         if t.value.contains("\\U+") || t.value.contains("\\u+") {
             t.value = unescape_unicode(&t.value);
@@ -117,10 +123,17 @@ pub fn read_with_report(bytes: &[u8]) -> Result<(Drawing, ReadReport), DxfError>
         }
     }
     if sections.is_empty() {
-        return Err(DxfError { msg: "no sections: not a DXF file".into(), at: 1 });
+        // A bare list of entities, as some scripts write, is read as the ENTITIES section.
+        if !tags.iter().any(|t| t.code == 0 && matches!(t.value.as_str(), "LINE" | "ARC" | "CIRCLE" | "LWPOLYLINE" | "POLYLINE" | "SPLINE" | "ELLIPSE")) {
+            return Err(DxfError { msg: "no sections: not a DXF file".into(), at: 1 });
+        }
+        mended.push((1, "no ENTITIES section".into()));
+        sections.insert("ENTITIES".into(), &tags);
     }
     let mut d = Drawing::new();
-    let mut ctx = Ctx { layer_handles: HashMap::new(), style_handles: HashMap::new(), block_record_names: HashMap::new(), report: ReadReport::default() };
+    // A file that names no units has none.
+    d.header.insunits = 0;
+    let mut ctx = Ctx { layer_handles: HashMap::new(), style_handles: HashMap::new(), block_record_names: HashMap::new(), report: ReadReport { mended, ..ReadReport::default() } };
     let mut max_handle = 0u64;
     if let Some(h) = sections.get("HEADER") {
         read_header(h, &mut d, &mut ctx.report, &mut max_handle);
@@ -515,8 +528,8 @@ fn parse_simple(r: &Rec, ctx: &mut Ctx) -> Option<EntityKind> {
     Some(match r.kind {
         "LINE" => EntityKind::Line { a: r.p3(10), b: r.p3(11) },
         "POINT" => EntityKind::Point { p: r.p3(10), angle: r.f(50, 0.0).to_radians() },
-        "CIRCLE" => in_ocs(r, EntityKind::Circle { c: r.p3(10), r: r.f(40, 0.0) }),
-        "ARC" => in_ocs(r, EntityKind::Arc { c: r.p3(10), r: r.f(40, 0.0), start: r.f(50, 0.0).to_radians(), end: r.f(51, 360.0).to_radians() }),
+        "CIRCLE" => in_ocs(r, EntityKind::Circle { c: r.p3(10), r: r.f(40, 0.0).abs() }),
+        "ARC" => in_ocs(r, EntityKind::Arc { c: r.p3(10), r: r.f(40, 0.0).abs(), start: r.f(50, 0.0).to_radians(), end: r.f(51, 360.0).to_radians() }),
         "ELLIPSE" => {
             let n = v3(r.f(210, 0.0), r.f(220, 0.0), r.f(230, 1.0));
             let (mut s, mut e) = (r.f(41, 0.0), r.f(42, TAU));

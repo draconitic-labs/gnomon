@@ -1,0 +1,95 @@
+<section class="gn-tool" id="gn-tool" aria-label="Drawing">
+  <div class="gn-bar">
+    <button type="button" class="gn-btn primary" id="gn-open">Open a DXF</button>
+    <input type="file" id="gn-file" accept=".dxf,.DXF" hidden>
+    <span class="gn-name" id="gn-name"></span>
+    <div class="gn-seg" role="radiogroup" aria-label="What a click does" id="gn-modes">
+      <button type="button" role="radio" aria-checked="true" data-mode="pick" title="Click a line to see its length, radius and layer">Pick</button><button type="button" role="radio" aria-checked="false" data-mode="measure" tabindex="-1" title="Click two places for the distance between them">Measure</button><button type="button" role="radio" aria-checked="false" data-mode="dimension" tabindex="-1" title="Click two places, or one circle, then where the dimension goes">Dimension</button>
+    </div>
+    <span class="gn-group"><button type="button" class="gn-quiet" id="gn-undo" title="Undo (Ctrl+Z)" disabled>Undo</button><button type="button" class="gn-quiet" id="gn-redo" title="Redo (Ctrl+Y)" disabled>Redo</button><button type="button" class="gn-quiet" id="gn-fit" title="Show the whole part (0)">Fit</button></span>
+    <button type="button" class="gn-btn" id="gn-save" popovertarget="gn-save-box" disabled>Save</button>
+    <div class="gn-pop" id="gn-save-box" popover>
+      <label class="gn-row" for="gn-format"><span>Format</span><select id="gn-format"><option value="R2000">DXF 2000, for most programs</option><option value="R12">DXF R12, for older machines</option><option value="R2007">DXF 2007, for text in any script</option><option value="svg">SVG</option></select></label>
+      <label class="gn-row" for="gn-save-unit"><span>Units</span><select id="gn-save-unit"><option value="4">Millimetres</option><option value="1">Inches</option></select></label>
+      <p class="gn-hint" id="gn-save-hint"></p>
+      <button type="button" class="gn-btn primary" id="gn-save-file">Save file</button>
+      <button type="button" class="gn-btn" id="gn-link">Copy a link to this drawing</button>
+      <p class="gn-hint" id="gn-link-hint">The drawing travels inside the link.</p>
+    </div>
+  </div>
+  <div class="gn-stage" id="gn-stage">
+    <canvas id="gn-canvas" tabindex="0" role="img" aria-label="The drawing. Drag to move, scroll to zoom."></canvas>
+    <img id="gn-sheet" alt="The dimensioned sheet" hidden>
+    <p class="gn-readout" id="gn-readout" role="status"></p>
+    <p class="gn-where" id="gn-where" aria-hidden="true"></p>
+    <div class="gn-blank" id="gn-blank" hidden></div>
+  </div>
+  <aside class="gn-side" aria-label="What is in the drawing">
+    <div class="gn-tabs" role="tablist" id="gn-tabs">
+      <button type="button" role="tab" id="gn-t-check" aria-controls="gn-p-check" aria-selected="true">Check</button><button type="button" role="tab" id="gn-t-layers" aria-controls="gn-p-layers" aria-selected="false" tabindex="-1">Layers</button><button type="button" role="tab" id="gn-t-draw" aria-controls="gn-p-draw" aria-selected="false" tabindex="-1">Draw</button><button type="button" role="tab" id="gn-t-sheet" aria-controls="gn-p-sheet" aria-selected="false" tabindex="-1">Sheet</button><button type="button" role="tab" id="gn-t-print" aria-controls="gn-p-print" aria-selected="false" tabindex="-1">Full size</button><button type="button" role="tab" id="gn-t-cost" aria-controls="gn-p-cost" aria-selected="false" tabindex="-1">Cost</button>
+    </div>
+    <div class="gn-panel" role="tabpanel" id="gn-p-check" aria-labelledby="gn-t-check">
+      <div class="gn-scroll">
+      <div class="gn-head"><strong id="gn-size"></strong><div class="gn-seg small" role="radiogroup" aria-label="Show sizes in" id="gn-units"><button type="button" role="radio" data-inch="0">mm</button><button type="button" role="radio" data-inch="1">in</button></div></div>
+      <dl class="gn-facts" id="gn-facts"></dl>
+      <div id="gn-findings" class="gn-findings"></div>
+      <form id="gn-repair" class="gn-repair" hidden><div id="gn-fixes"></div></form>
+      <details class="gn-more" id="gn-wrong-size"><summary>The size is wrong</summary>
+        <label class="gn-row" for="gn-unit"><span>The numbers in the file are</span><select id="gn-unit"><option value="0">As the file says</option><option value="1">Millimetres</option><option value="10">Centimetres</option><option value="1000">Metres</option><option value="25.4">Inches</option><option value="304.8">Feet</option></select></label>
+        <form class="gn-row" id="gn-resize"><label for="gn-width">Make it this wide</label><span class="gn-pair"><input id="gn-width" inputmode="decimal" autocomplete="off"><button type="submit" class="gn-btn">Scale</button></span></form>
+      </details>
+      </div>
+      <div class="gn-foot" id="gn-foot" hidden><button type="submit" form="gn-repair" class="gn-btn" id="gn-fix">Repair</button></div>
+    </div>
+    <div class="gn-panel" role="tabpanel" id="gn-p-layers" aria-labelledby="gn-t-layers" hidden>
+      <p class="gn-hint">Only layers set to Cut are measured and checked.</p>
+      <table class="gn-table"><thead><tr><th scope="col">Layer</th><th scope="col" class="num">Length, <span id="gn-layer-unit"></span></th><th scope="col">Used for</th></tr></thead><tbody id="gn-layers"></tbody></table>
+    </div>
+    <div class="gn-panel" role="tabpanel" id="gn-p-draw" aria-labelledby="gn-t-draw" hidden>
+      <form id="gn-make">
+        <label class="gn-row" for="gn-shape"><span>Shape</span><select id="gn-shape"></select></label>
+        <div id="gn-shape-fields"></div>
+        <label class="gn-check"><input type="checkbox" id="gn-new"> Start a new drawing</label>
+        <button type="submit" class="gn-btn">Draw it</button>
+      </form>
+      <form id="gn-command" class="gn-command"><label for="gn-line">Command</label><input id="gn-line" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="CIRCLE 50,30 8"><p class="gn-hint" id="gn-line-hint">AutoCAD’s names and order. Lengths are in the file’s units.</p></form>
+      <ol class="gn-log" id="gn-log" hidden></ol>
+      <div class="gn-examples" id="gn-examples" aria-label="Examples"></div>
+    </div>
+    <div class="gn-panel" role="tabpanel" id="gn-p-sheet" aria-labelledby="gn-t-sheet" hidden>
+      <form id="gn-sheet-form">
+        <label class="gn-row" for="gn-title"><span>Part</span><input id="gn-title" autocomplete="off"></label>
+        <label class="gn-row" for="gn-material"><span>Material</span><input id="gn-material" autocomplete="off" placeholder="3 mm mild steel"></label>
+        <label class="gn-row" for="gn-qty"><span>Quantity</span><input id="gn-qty" autocomplete="off" inputmode="numeric" placeholder="1"></label>
+        <label class="gn-row" for="gn-paper"><span>Paper</span><select id="gn-paper"></select></label>
+        <label class="gn-check"><input type="checkbox" id="gn-dims" checked> Dimension it</label>
+      </form>
+      <div class="gn-actions"><button type="button" class="gn-btn" id="gn-sheet-pdf">Save PDF</button><button type="button" class="gn-btn" id="gn-sheet-dxf">Save DXF with the sheet</button></div>
+    </div>
+    <div class="gn-panel" role="tabpanel" id="gn-p-print" aria-labelledby="gn-t-print" hidden>
+      <label class="gn-row" for="gn-tile-paper"><span>Paper</span><select id="gn-tile-paper"></select></label>
+      <p class="gn-hint" id="gn-tile-count"></p>
+      <div class="gn-actions"><button type="button" class="gn-btn" id="gn-tile-pdf">Save PDF</button></div>
+      <p class="gn-hint">Print it at 100%, with “fit to page” off. Each sheet has a line to check with a ruler.</p>
+    </div>
+    <div class="gn-panel" role="tabpanel" id="gn-p-cost" aria-labelledby="gn-t-cost" hidden>
+      <form id="gn-cost">
+        <label class="gn-row" for="gn-c-speed"><span>Cutting speed</span><span class="gn-unit"><input id="gn-c-speed" data-rate="speed" inputmode="decimal" autocomplete="off"><i data-u="speed"></i></span></label>
+        <label class="gn-row" for="gn-c-pierce"><span>Time per pierce</span><span class="gn-unit"><input id="gn-c-pierce" data-rate="pierce" inputmode="decimal" autocomplete="off"><i>s</i></span></label>
+        <label class="gn-row" for="gn-c-hour"><span>Machine, per hour</span><span class="gn-unit"><input id="gn-c-hour" data-rate="hour" inputmode="decimal" autocomplete="off"><i></i></span></label>
+        <label class="gn-row" for="gn-c-stock"><span>Material, per <span data-u="area"></span></span><span class="gn-unit"><input id="gn-c-stock" data-rate="stock" inputmode="decimal" autocomplete="off"><i></i></span></label>
+        <label class="gn-row" for="gn-c-setup"><span>Per order</span><span class="gn-unit"><input id="gn-c-setup" data-rate="setup" inputmode="decimal" autocomplete="off"><i></i></span></label>
+        <label class="gn-row" for="gn-c-money"><span>Currency</span><input id="gn-c-money" maxlength="4" autocomplete="off" placeholder="$"></label>
+        <label class="gn-row" for="gn-c-qty"><span>Quantity</span><span class="gn-unit"><input id="gn-c-qty" data-rate="qty" inputmode="numeric" autocomplete="off" value="1"><i></i></span></label>
+      </form>
+      <dl class="gn-facts" id="gn-cost-out"></dl>
+      <div class="gn-actions" id="gn-order" hidden><a class="gn-btn" id="gn-order-mail">Write to the shop</a></div>
+      <div class="gn-cost-shop" id="gn-cost-shop">
+        <p class="gn-hint">Put this price on your own website, or send it as a link.</p>
+        <label class="gn-row" for="gn-c-mail"><span>Orders go to</span><input id="gn-c-mail" type="email" autocomplete="off" placeholder="you@yourshop.com"></label>
+        <div class="gn-actions"><button type="button" class="gn-btn" id="gn-cost-code">Copy code for a website</button><button type="button" class="gn-btn" id="gn-cost-link">Copy a link</button></div>
+      </div>
+    </div>
+  </aside>
+  <div class="gn-drop" id="gn-drop" hidden>Drop the DXF anywhere</div>
+</section>
