@@ -304,6 +304,20 @@ impl Session {
         k
     }
 
+    /// Put a changed drawing in place of the current one, as one step that can be undone.
+    pub fn replace(&mut self, dwg: Drawing) {
+        self.redo.clear();
+        self.undo.push((std::mem::replace(&mut self.dwg, dwg), self.space));
+    }
+
+    pub fn undo_depth(&self) -> usize {
+        self.undo.len()
+    }
+
+    pub fn redo_depth(&self) -> usize {
+        self.redo.len()
+    }
+
     pub fn redo(&mut self) -> bool {
         match self.redo.pop() {
             Some((d, s)) => {

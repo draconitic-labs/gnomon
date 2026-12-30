@@ -14,6 +14,7 @@
 //! - [`io`]: DXF interchange, SVG and PDF plot output, STL, OBJ and ACIS SAT exchange.
 //! - [`cmd`]: the command line and script runner.
 
+pub mod check;
 pub mod cmd;
 pub mod geom;
 pub mod io;
@@ -21,4 +22,5 @@ pub mod math;
 pub mod model;
 pub mod render;
 pub mod samples;
+pub mod sheet;
 pub mod solid;

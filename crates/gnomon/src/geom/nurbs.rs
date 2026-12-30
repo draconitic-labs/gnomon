@@ -166,8 +166,53 @@ impl Nurbs2 {
         ck
     }
 
+    /// De Boor's algorithm on the stack, stopped `keep` rounds short: the last `keep + 1`
+    /// homogeneous points, the knot span and the blend factors still to apply.
+    fn de_boor(&self, u: f64, keep: usize) -> ([(Vec2, f64); 16], usize) {
+        let p = self.degree;
+        let span = self.find_span(u);
+        let mut d = [(Vec2::ZERO, 0.0); 16];
+        for (j, q) in d.iter_mut().enumerate().take(p + 1) {
+            let i = span - p + j;
+            let w = self.weight(i);
+            *q = (self.ctrl[i] * w, w);
+        }
+        for r in 1..=p - keep {
+            for j in (r..=p).rev() {
+                let i = span - p + j;
+                let (lo, hi) = (self.knots[i], self.knots[i + p + 1 - r]);
+                let a = if hi > lo { (u - lo) / (hi - lo) } else { 0.0 };
+                d[j] = (d[j - 1].0 * (1.0 - a) + d[j].0 * a, d[j - 1].1 * (1.0 - a) + d[j].1 * a);
+            }
+        }
+        (d, span)
+    }
+
     pub fn eval(&self, u: f64) -> Vec2 {
-        self.derivs(u, 0)[0]
+        if self.degree > 15 {
+            return self.derivs(u, 0)[0];
+        }
+        let (d, _) = self.de_boor(u, 0);
+        d[self.degree].0 / d[self.degree].1
+    }
+
+    /// Point and first derivative at knot value `u`.
+    pub fn eval_deriv(&self, u: f64) -> (Vec2, Vec2) {
+        let p = self.degree;
+        if p > 15 {
+            let d = self.derivs(u, 1);
+            return (d[0], d[1]);
+        }
+        let (d, span) = self.de_boor(u, 1);
+        let (lo, hi) = (self.knots[span], self.knots[span + 1]);
+        let h = if hi > lo { hi - lo } else { return { let d = self.derivs(u, 1); (d[0], d[1]) } };
+        let a = (u - lo) / h;
+        let ((p0, w0), (p1, w1)) = (d[p - 1], d[p]);
+        let (pt, w) = (p0 * (1.0 - a) + p1 * a, w0 * (1.0 - a) + w1 * a);
+        let k = p as f64 / h;
+        let (dp, dw) = ((p1 - p0) * k, (w1 - w0) * k);
+        let c = pt / w;
+        (c, (dp - c * dw) / w)
     }
 
     /// Map a normalized parameter t ∈ [0, 1] onto the knot domain.
@@ -188,7 +233,7 @@ impl Nurbs2 {
     /// Derivative with respect to the normalized parameter t.
     pub fn deriv(&self, t: f64) -> Vec2 {
         let (a, b) = self.domain();
-        self.derivs(self.u_of(t.clamp(0.0, 1.0)), 1)[1] * (b - a)
+        self.eval_deriv(self.u_of(t.clamp(0.0, 1.0))).1 * (b - a)
     }
 
     pub fn second_deriv(&self, t: f64) -> Vec2 {
@@ -205,7 +250,7 @@ impl Nurbs2 {
     }
 
     pub fn len(&self) -> f64 {
-        self.breakpoints().windows(2).map(|w| crate::geom::quad::integrate(|u| self.derivs(u, 1)[1].len(), w[0], w[1], 1e-12)).sum()
+        self.breakpoints().windows(2).map(|w| crate::geom::quad::integrate(|u| self.eval_deriv(u).1.len(), w[0], w[1], 1e-12)).sum()
     }
 
     /// Adaptive flattening within chord tolerance; returns (t, point) pairs with t normalized.
@@ -247,7 +292,31 @@ impl Nurbs2 {
     }
 
     pub fn bbox(&self) -> Bbox2 {
-        Bbox2::from_points(self.flatten(1e-6 * self.ctrl_bbox().diag().max(1e-9)))
+        // The ends, the knots, and every place where the curve turns back in x or y.
+        let mut b = Bbox2::from_points([self.at(0.0), self.at(1.0)]);
+        for w in self.breakpoints().windows(2) {
+            let n = 4 * self.degree;
+            let at = |k: usize| w[0] + (w[1] - w[0]) * k as f64 / n as f64;
+            let (p, mut d0) = self.eval_deriv(at(0));
+            b.add(p);
+            for k in 1..=n {
+                let (p, d1) = self.eval_deriv(at(k));
+                b.add(p);
+                for x in [true, false] {
+                    let f = |d: Vec2| if x { d.x } else { d.y };
+                    if f(d0) * f(d1) < 0.0 {
+                        let (mut lo, mut hi) = (at(k - 1), at(k));
+                        for _ in 0..40 {
+                            let m = 0.5 * (lo + hi);
+                            if f(self.eval_deriv(m).1) * f(d0) > 0.0 { lo = m } else { hi = m }
+                        }
+                        b.add(self.eval(0.5 * (lo + hi)));
+                    }
+                }
+                d0 = d1;
+            }
+        }
+        b
     }
 
     pub fn ctrl_bbox(&self) -> Bbox2 {
@@ -336,6 +405,8 @@ impl Nurbs2 {
     pub fn sub(&self, t0: f64, t1: f64) -> Nurbs2 {
         let mut c = self.clone();
         c.fit_points.clear();
+        let (a, b) = self.domain();
+        let t0 = if (b - a) * t0 < 1e-13 { 0.0 } else { t0 };
         if t0 > 1e-12 {
             c = c.split(t0).1;
         }

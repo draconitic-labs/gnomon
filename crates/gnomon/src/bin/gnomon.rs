@@ -39,6 +39,14 @@ USAGE:
       Write a demonstration drawing holding every entity kind (any output format).
   gnomon dump <file.dxf> [--tol T]
       Print flattened model-space geometry, one primitive per line (for validation).
+  gnomon check <file.dxf>... [--gap MM] [--unit mm|in|...] [--json] [--fix out.dxf]
+      List what would go wrong when a drawing is cut: open contours, doubled lines,
+      specks, crossing cuts, text, missing units. Measures cut length and pierces.
+      --fix writes a repaired copy, --json prints the results for a program to read. Exits 1 when a problem is found.
+  gnomon sheet <file.dxf> <out.pdf|.svg|.dxf> [--paper A4|LETTER|...] [--unit mm|in] [--title T]
+      Dimension a flat part and set it on a drawing sheet with a title block.
+  gnomon template <file.dxf> <out.pdf> [--paper A4|LETTER|...] [--unit mm|in]
+      Plot at full size over as many sheets as it takes, with marks to line them up.
   gnomon run <script.scr> [--open in.dxf] [-o out.dxf|.svg|.pdf]
       Run an AutoCAD-style command script (LINE, CIRCLE, TRIM, HATCH, DIMLINEAR, ...).
       Relative file names in the script resolve against the script's folder.
@@ -54,6 +62,9 @@ fn main() -> ExitCode {
         Some("info") => info(&args[1..]),
         Some("sample") => sample(&args[1..]),
         Some("dump") => dump(&args[1..]),
+        Some("check") => check(&args[1..]),
+        Some("sheet") => sheet(&args[1..]),
+        Some("template") => template(&args[1..]),
         Some("run") => run(&args[1..]),
         Some("shell") => shell(&args[1..]),
         Some("help") | Some("--help") | Some("-h") | None => {
@@ -200,6 +211,107 @@ fn print_log(s: &mut gnomon::cmd::Session) {
     for l in s.log.drain(..) {
         outln!("{l}");
     }
+}
+
+fn check(args: &[String]) -> Result<(), String> {
+    use gnomon::check::{Check, Level, Options, Repair, repair, unit_mm};
+    let valued = ["--gap", "--unit", "--fix"];
+    let files: Vec<&String> = args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && !(*i > 0 && valued.contains(&args[i - 1].as_str()))).map(|(_, a)| a).collect();
+    if files.is_empty() {
+        return Err("check needs a DXF file".into());
+    }
+    let gap = flag(args, "--gap").map(|s| s.parse::<f64>().map_err(|_| format!("bad gap {s:?}"))).transpose()?;
+    let unit = flag(args, "--unit").map(|s| insunits(s).ok_or(format!("unknown unit {s:?}"))).transpose()?;
+    let opts = Options { unit: unit.and_then(unit_mm), gap: gap.unwrap_or(2.0), ..Options::default() };
+    let mut bad = 0;
+    for f in &files {
+        let d = load(f)?;
+        let c = Check::new(&d, &opts);
+        let inch = matches!(d.header.insunits, 1 | 2 | 3 | 9 | 10) || (c.unit - 25.4).abs() < 1e-9;
+        if args.iter().any(|a| a == "--json") {
+            outln!("{}", c.json(inch));
+            bad += usize::from(!c.ok());
+            continue;
+        }
+        outln!("{f}");
+        let (w, h) = if c.bbox.is_empty() { (0.0, 0.0) } else { (c.bbox.width(), c.bbox.height()) };
+        outln!("  size    {} x {}", c.show(w, inch), c.show(h, inch));
+        outln!("  cut     {}, {} pierces, {} outline(s), {} hole(s)", c.show(c.len, inch), c.pierces, c.parts, c.holes);
+        for x in &c.findings {
+            let (a, b) = c.say(x, inch);
+            outln!("  {} {a}. {b}", ["  note", " check", "PROBLEM"][x.level as usize]);
+            for m in x.at.iter().take(5) {
+                outln!("            at {:.4}, {:.4}", m.p.x, m.p.y);
+            }
+        }
+        if !c.ok() {
+            bad += 1;
+        }
+        if let Some(out) = flag(args, "--fix") {
+            let r = Repair { gaps: opts.gap, unit, ..Repair::default() };
+            save(&repair(&d, &c, &opts, &r), f, out, args)?;
+            let after = Check::new(&load(out)?, &opts);
+            outln!("  wrote {out}: {} left", after.findings.iter().filter(|x| x.level == Level::Problem).count());
+        }
+    }
+    if bad > 0 { Err(format!("{bad} of {} files need a look", files.len())) } else { Ok(()) }
+}
+
+/// A checked drawing for sheet work: the drawing, its check, whether to work in inches, the paper.
+fn sheet_input(args: &[String]) -> Result<(Drawing, gnomon::check::Check, bool, Vec2, String, String), String> {
+    use gnomon::check::{Check, Options, unit_mm};
+    let (input, output) = match args {
+        [i, o, ..] if !i.starts_with("--") && !o.starts_with("--") => (i, o),
+        _ => return Err("an input and an output file are needed".into()),
+    };
+    let d = load(input)?;
+    let unit = flag(args, "--unit").map(|s| insunits(s).ok_or(format!("unknown unit {s:?}"))).transpose()?;
+    let opts = Options { unit: if unit_mm(d.header.insunits).is_none() { unit.and_then(unit_mm) } else { None }, ..Options::default() };
+    let c = Check::new(&d, &opts);
+    let inch = unit.map_or((c.unit - 25.4).abs() < 1e-9, |u| u <= 2);
+    let paper = paper_arg(flag(args, "--paper").unwrap_or(if inch { "LETTER" } else { "A4" }))?;
+    Ok((d, c, inch, paper, input.clone(), output.clone()))
+}
+
+fn write_sheets(sheets: &[render::Sheet], output: &str, title: &str) -> Result<(), String> {
+    match ext(output).as_str() {
+        "pdf" => std::fs::write(output, plot::to_pdf(sheets, title)),
+        "svg" => std::fs::write(output, plot::to_svg(&sheets[0], None)),
+        other => return Err(format!("cannot write .{other} here")),
+    }
+    .map_err(|e| format!("{output}: {e}"))
+}
+
+fn sheet(args: &[String]) -> Result<(), String> {
+    use gnomon::sheet::{SheetOptions, drawing_sheet, plot_first};
+    let (d, c, inch, paper, input, output) = sheet_input(args)?;
+    let title = flag(args, "--title").map(str::to_string).unwrap_or_else(|| Path::new(&input).file_stem().and_then(|s| s.to_str()).unwrap_or("Part").to_string());
+    let cells = vec![("Cut length".to_string(), c.show(c.len, inch)), ("Pierces".to_string(), c.pierces.to_string())];
+    let s = drawing_sheet(&d, &c, &SheetOptions { paper, inch, title: title.clone(), cells, dims: true });
+    if ext(&output) == "dxf" {
+        return std::fs::write(&output, dxf::write(&s, dxf::Version::R2000)).map_err(|e| format!("{output}: {e}"));
+    }
+    write_sheets(&[plot_first(&s).unwrap()], &output, &title)
+}
+
+fn template(args: &[String]) -> Result<(), String> {
+    let (d, c, inch, paper, input, output) = sheet_input(args)?;
+    if c.bbox.is_empty() {
+        return Err("nothing to plot".into());
+    }
+    write_sheets(&gnomon::sheet::template(&d, c.unit, c.bbox, paper, inch), &output, &input)
+}
+
+/// The INSUNITS code of a unit name.
+fn insunits(s: &str) -> Option<i16> {
+    Some(match s.to_ascii_lowercase().as_str() {
+        "in" | "inch" | "inches" => 1,
+        "ft" | "feet" | "foot" => 2,
+        "mm" => 4,
+        "cm" => 5,
+        "m" => 6,
+        _ => return None,
+    })
 }
 
 fn run(args: &[String]) -> Result<(), String> {

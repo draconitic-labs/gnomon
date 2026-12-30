@@ -30,7 +30,8 @@ use std::fmt::Write;
 
 /// SAT 7.0 text of the solid as one body.
 pub fn write(s: &Solid) -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    // A web page has no clock to ask.
+    let secs = if cfg!(target_arch = "wasm32") { 0 } else { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0) };
     write_dated(s, &ctime(secs))
 }
 

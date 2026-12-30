@@ -124,37 +124,96 @@ pub fn escape_unicode(s: &str) -> String {
     out
 }
 
+/// What a file that is not a DXF is instead, going by how it starts.
+pub fn not_dxf(b: &[u8]) -> Option<&'static str> {
+    let head: String = b.iter().take(400).map(|&c| c as char).collect();
+    let t = head.trim_start_matches(['\u{ef}', '\u{bb}', '\u{bf}']).trim_start();
+    let low = t.to_ascii_lowercase();
+    Some(if b.is_empty() {
+        "The file is empty. The download or copy didn't finish."
+    } else if t.starts_with("AC10") && t.as_bytes().get(4..6).is_some_and(|c| c.iter().all(u8::is_ascii_digit)) {
+        "This is a DWG file with a .dxf name. Open it in a CAD program and save it as DXF."
+    } else if t.starts_with("%PDF") {
+        "This is a PDF with a .dxf name."
+    } else if b.starts_with(b"PK\x03\x04") {
+        "This is a ZIP file. Unzip it and open the DXF inside."
+    } else if low.starts_with("<!doctype html") || low.starts_with("<html") {
+        "This is a web page saved with a .dxf name. The download link gave a page, not the file."
+    } else if low.contains("<svg") {
+        "This is an SVG drawing with a .dxf name."
+    } else if t.starts_with("version https://git-lfs") {
+        "This is a Git LFS pointer, not the drawing. Fetch the real file with git lfs pull."
+    } else if low.starts_with("solid ") {
+        "This is an STL model with a .dxf name."
+    } else if t.starts_with("ISO-10303-21") {
+        "This is a STEP model with a .dxf name."
+    } else {
+        return None;
+    })
+}
+
 /// Split a file into tags. Detects binary DXF by its sentinel.
 pub fn tokenize(bytes: &[u8]) -> Result<Vec<Tag>, DxfError> {
+    tokenize_mending(bytes, &mut Vec::new())
+}
+
+/// Split a file into tags, getting back in step after damaged lines. Each place that had to be
+/// mended is noted with its line number.
+pub fn tokenize_mending(bytes: &[u8], mended: &mut Vec<(usize, String)>) -> Result<Vec<Tag>, DxfError> {
     if bytes.starts_with(BINARY_SENTINEL) {
         return tokenize_binary(bytes);
     }
     let text = decode_text(bytes);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    let mut lines = text.lines().enumerate();
-    let mut out = Vec::new();
-    while let Some((n, code_line)) = lines.next() {
-        let cl = code_line.trim();
-        if cl.is_empty() {
-            // Tolerate trailing blank lines.
-            if lines.clone().all(|(_, l)| l.trim().is_empty()) {
+    // Lines end in LF, CR LF, or (from Mac programs) a lone CR.
+    let (cr, lf, both) = (text.matches('\r').count(), text.matches('\n').count(), text.matches("\r\n").count());
+    let lines: Vec<&str> =
+        if cr - both > lf { text.split('\r').map(|l| l.strip_prefix('\n').unwrap_or(l)).collect() } else { text.split('\n').map(|l| l.trim_end_matches('\r')).collect() };
+    let mut out = Vec::with_capacity(lines.len() / 2);
+    let mut i = 0;
+    while i < lines.len() {
+        let cl = lines[i].trim();
+        let code = cl.parse::<i32>().ok().filter(|c| (-5..=1071).contains(c));
+        let (Some(code), Some(v)) = (code, lines.get(i + 1)) else {
+            if lines[i..].iter().all(|l| l.trim().is_empty()) {
                 break;
             }
-            return Err(DxfError { msg: "empty group code".into(), at: n + 1 });
-        }
-        let code: i32 = cl.parse().map_err(|_| DxfError { msg: format!("bad group code {cl:?}"), at: n + 1 })?;
-        let Some((_, v)) = lines.next() else {
-            return Err(DxfError { msg: "missing value".into(), at: n + 1 });
+            // Out of step. A record starts with a 0 line and then a name in capitals; go on from the next one,
+            // counting the line just read as a value, which may be that 0.
+            let next = (i.saturating_sub(1)..lines.len().saturating_sub(1)).find(|&k| lines[k].trim() == "0" && is_record(lines[k + 1].trim()));
+            let Some(k) = next.filter(|_| !out.is_empty() || i < 40) else {
+                if out.len() < 4 {
+                    let start: String = cl.chars().take(40).collect();
+                    return Err(DxfError { msg: format!("This isn't a DXF file. It has {start:?} where the first code should be."), at: i + 1 });
+                }
+                mended.push((i + 1, format!("nothing readable after {cl:?}")));
+                break;
+            };
+            if mended.len() < 200 {
+                mended.push((i + 1, if cl.is_empty() { "a blank line where a code belongs".into() } else if code.is_some() { "a code with no value".into() } else { format!("{cl:?} where a code belongs") }));
+            }
+            if k < i {
+                // The value before this line was really the next code.
+                out.pop();
+            }
+            i = k;
+            continue;
         };
-        let v = v.strip_suffix('\r').unwrap_or(v);
         let value = if kind(code) == Kind::Str { v.to_string() } else { v.trim().to_string() };
-        let eof = code == 0 && value == "EOF";
-        out.push(Tag { code, value, at: n + 1 });
+        let eof = code == 0 && value.trim() == "EOF";
+        let value = if code == 0 { value.trim().to_string() } else { value };
+        out.push(Tag { code, value, at: i + 1 });
         if eof {
             break;
         }
+        i += 2;
     }
     Ok(out)
+}
+
+/// The name of a record: capitals, digits and underscores (LINE, 3DFACE, ACAD_TABLE).
+fn is_record(s: &str) -> bool {
+    s.len() >= 3 && s.bytes().any(|c| c.is_ascii_uppercase()) && s.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
 }
 
 fn tokenize_binary(b: &[u8]) -> Result<Vec<Tag>, DxfError> {

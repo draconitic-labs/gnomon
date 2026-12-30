@@ -1,0 +1,15 @@
+[package]
+name = "gnomon-web"
+description = "gnomon compiled to WebAssembly: open, check, repair, dimension and plot DXF drawings in a web page."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gnomon = { path = "../gnomon" }
