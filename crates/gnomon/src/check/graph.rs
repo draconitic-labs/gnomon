@@ -4,7 +4,7 @@ use super::overlap::{Off, pairs};
 use super::{Check, Extra, Gap, Mark, Piece};
 use crate::geom::*;
 use crate::math::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::f64::consts::TAU;
 
 /// Pieces that follow one another. `true` runs a piece start to end.
@@ -188,7 +188,7 @@ impl Check {
         for &e in &ends {
             boxes.push(Bbox2::from_points([self.end(e)]));
         }
-        let mut cuts: HashMap<usize, Vec<(f64, (usize, usize))>> = HashMap::new();
+        let mut cuts: BTreeMap<usize, Vec<(f64, usize)>> = BTreeMap::new();
         let mut used = HashSet::new();
         pairs(&boxes, tol, |i, j| {
             let (p, e) = match (i < n, j < n) {
@@ -205,18 +205,21 @@ impl Check {
             let (t, x) = c.closest(at);
             if x.dist(at) <= tol && x.dist(c.start()) > tol && x.dist(c.end()) > tol {
                 used.insert(e);
-                cuts.entry(p).or_default().push((t / c.t_max(), (q, side)));
+                cuts.entry(p).or_default().push((t / c.t_max(), self.pieces[q].n[side]));
             }
         });
+        let mut same: HashMap<usize, usize> = HashMap::new();
         for (p, mut ts) in cuts {
             ts.sort_by(|a, b| a.0.total_cmp(&b.0));
             let whole = self.pieces[p].clone();
             // Several ends touching at one place share one node.
             let mut at: Vec<(f64, usize)> = Vec::new();
-            for (t, (q, side)) in ts {
+            for (t, n) in ts {
                 match at.last() {
-                    Some(l) if (t - l.0) * whole.len <= tol => self.pieces[q].n[side] = l.1,
-                    _ => at.push((t, self.pieces[q].n[side])),
+                    Some(l) if (t - l.0) * whole.len <= tol => {
+                        same.insert(n, l.1);
+                    }
+                    _ => at.push((t, n)),
                 }
             }
             let mut ts = at;
@@ -231,6 +234,11 @@ impl Check {
                     self.pieces.push(part);
                 }
                 (t0, n0) = (t1, n1);
+            }
+        }
+        for n in self.pieces.iter_mut().flat_map(|p| p.n.iter_mut()) {
+            if let Some(&m) = same.get(n) {
+                *n = m;
             }
         }
     }
@@ -463,10 +471,15 @@ impl Check {
                 }
             }
         });
+        self.frame = self.stock_edge(&loops, &inside);
         self.area = 0.0;
         (self.parts, self.holes) = (0, 0);
         for i in 0..loops.len() {
-            let depth = inside[i].len();
+            if self.frame == Some(loops[i].bbox) && inside[i].is_empty() {
+                continue;
+            }
+            // Parts drawn on their sheet are counted as if the sheet's edge weren't there.
+            let depth = inside[i].len() - usize::from(self.frame.is_some());
             let parent = inside[i].iter().copied().min_by(|&a, &b| loops[a].area.total_cmp(&loops[b].area));
             loops[i].depth = depth;
             loops[i].parent = parent;
@@ -479,6 +492,35 @@ impl Check {
             }
         }
         self.loops = loops;
+    }
+
+    /// The edge of a sheet the parts are laid out on: one rectangle round everything, with shapes
+    /// in it that have round holes of their own.
+    fn stock_edge(&self, loops: &[Loop], inside: &[Vec<usize>]) -> Option<Bbox2> {
+        let mut outer = (0..loops.len()).filter(|&i| inside[i].is_empty());
+        let (Some(o), None) = (outer.next(), outer.next()) else { return None };
+        let (l, b) = (&loops[o], loops[o].bbox);
+        let on_edge = |p: Vec2| [p.x - b.min.x, b.max.x - p.x, p.y - b.min.y, b.max.y - p.y].iter().any(|d| d.abs() <= self.tol);
+        if l.circle.is_some() || !l.run.iter().all(|r| self.pieces.get(r.0).is_some_and(|p| matches!(&p.curve, Curve2::Line(s) if on_edge(s.a) && on_edge(s.b) && on_edge(s.a.mid(s.b))))) {
+            return None;
+        }
+        let mut drilled: HashMap<usize, usize> = HashMap::new();
+        for i in (0..loops.len()).filter(|&i| inside[i].len() == 2 && loops[i].circle.is_some()) {
+            if let Some(&p) = inside[i].iter().find(|&&p| p != o && loops[p].circle.is_none()) {
+                *drilled.entry(p).or_default() += 1;
+            }
+        }
+        drilled.values().any(|&n| n >= 2).then_some(b)
+    }
+
+    /// The pieces that make up the sheet's edge.
+    pub(super) fn frame_pieces(&self) -> Vec<usize> {
+        let Some(b) = self.frame else { return vec![] };
+        let on = |p: Vec2, q: Vec2| {
+            let t = self.tol;
+            [(p.x - b.min.x, q.x - b.min.x), (p.x - b.max.x, q.x - b.max.x), (p.y - b.min.y, q.y - b.min.y), (p.y - b.max.y, q.y - b.max.y)].iter().any(|d| d.0.abs() <= t && d.1.abs() <= t)
+        };
+        (0..self.pieces.len()).filter(|&i| matches!(&self.pieces[i].curve, Curve2::Line(s) if on(s.a, s.b))).collect()
     }
 
     /// The regions a network of pieces divides the plane into: signed area (the outside is

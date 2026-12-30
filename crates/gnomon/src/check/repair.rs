@@ -26,6 +26,8 @@ pub struct Repair {
     pub arcs: f64,
     /// Turn text into single-stroke lines.
     pub letters: bool,
+    /// Take out the edge of the sheet the parts lie on, where one is drawn.
+    pub frame: bool,
     /// Leave out layers that are not for the machine.
     pub drop_notes: bool,
     /// Write in this INSUNITS unit, scaling to match.
@@ -34,7 +36,7 @@ pub struct Repair {
 
 impl Default for Repair {
     fn default() -> Self {
-        Repair { gaps: 2.0, doubles: true, specks: true, join: true, rounds: true, arcs: 0.0, letters: false, drop_notes: false, unit: None }
+        Repair { gaps: 2.0, doubles: true, specks: true, join: true, rounds: true, arcs: 0.0, letters: false, frame: false, drop_notes: false, unit: None }
     }
 }
 
@@ -84,6 +86,10 @@ pub fn repair(dwg: &Drawing, check: &Check, opts: &Options, r: &Repair) -> Drawi
     }
 
     let mut c = check.clone();
+    if r.frame && c.frame.is_some() {
+        let edge = c.frame_pieces();
+        c.leave_out(&edge);
+    }
     if r.gaps > 0.0 {
         close_gaps(&mut c, r.gaps / check.unit);
     } else {
@@ -96,7 +102,7 @@ pub fn repair(dwg: &Drawing, check: &Check, opts: &Options, r: &Repair) -> Drawi
         }
     }
     if !r.specks {
-        for &i in check.specks.iter().filter(|i| !check.dropped.contains(i)) {
+        for &i in check.specks.iter().filter(|i| !c.dropped.contains(i)) {
             out.push(entity(&check.pieces[i].curve, &check.pieces[i].props));
         }
     }

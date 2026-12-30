@@ -168,6 +168,8 @@ pub struct Check {
     /// Area of the parts with their holes taken out.
     pub area: f64,
     pub findings: Vec<Finding>,
+    /// The edge of the sheet the parts lie on, when it is drawn too. Its loop has no part in the counts.
+    pub frame: Option<Bbox2>,
     pub(crate) specks: Vec<usize>,
     /// Pieces taken out by [`Check::leave_out`].
     pub(crate) dropped: Vec<usize>,
@@ -432,6 +434,7 @@ impl Check {
             holes: 0,
             area: 0.0,
             findings: Vec::new(),
+            frame: None,
             specks: Vec::new(),
             dropped: Vec::new(),
             tol,
@@ -514,10 +517,16 @@ impl Check {
         if !cut_words.is_empty() {
             let at = cut_words.iter().map(|w| spot(w.at, w.height)).collect();
             let sample = cut_words.iter().take(3).map(|w| w.value.trim().to_string()).collect::<Vec<_>>().join(" / ");
-            self.add("text", Level::Problem, cut_words.len(), 0.0, sample, at);
+            // Writing beside the part is a note to the reader; on the part it is meant to be made.
+            let on_part = cut_words.iter().any(|w| self.loops.iter().any(|l| self.frame != Some(l.bbox) && l.poly.contains(w.at)));
+            self.add("text", if on_part { Level::Problem } else { Level::Note }, cut_words.len(), 0.0, sample, at);
         }
         if !self.unit_stated && opts.unit.is_none() && !self.pieces.is_empty() {
             self.add("units", Level::Look, 1, self.unit, String::new(), vec![]);
+        }
+        if let Some(b) = self.frame {
+            let n = self.loops.iter().filter(|l| l.depth == 0).count() - 1;
+            self.add("frame", Level::Look, n, 0.0, String::new(), vec![spot(v2(b.center().x, b.min.y), b.width())]);
         }
         let loose: Vec<Mark> = self.loops.iter().filter(|l| l.depth >= 2 && l.depth % 2 == 0).map(|l| spot(l.bbox.center(), l.area)).collect();
         if !loose.is_empty() {
@@ -601,8 +610,10 @@ impl Check {
             "speck" => (many("speck", "specks"), "Bits too short to see. Each one makes the machine stop and pierce."),
             "crossing" => (many("shape crosses another", "places where shapes cross"), "Cut as drawn, one goes through the other."),
             "branch" => (many("place where three lines meet", "places where three or more lines meet"), "Some programs can't follow an outline past a T."),
+            "text" if f.level == Level::Note => (format!("Text beside the part: {}", f.text), "It is stored as typing, not as lines. A machine skips it."),
             "text" => (format!("Text that won't be cut: {}", f.text), "It is stored as typing, not as lines. A machine skips it."),
             "units" => ("The file doesn't say its units".into(), "Check the size. The shop's program will guess, and may guess otherwise."),
+            "frame" => (format!("A rectangle round {}", many("part", "parts")), "It looks like the edge of the sheet, and it would be cut too."),
             "island" => (many("piece will fall out", "pieces will fall out"), "Inside a hole with nothing to hold on to, like the middle of an O."),
             "facets" => (format!("{} made of straight lines", many("circle", "circles")), "Cut as drawn, a round hole comes out many-sided."),
             "height" => (format!("Not flat, {} from lowest to highest", len(f.value)), "Lines at different heights often won't join in cutting programs."),

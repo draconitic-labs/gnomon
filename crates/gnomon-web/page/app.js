@@ -335,6 +335,7 @@
     speck: { key: "specks", label: f => "Take out " + many(f.count, "speck") },
     facets: { key: "rounds", label: f => f.count === 1 ? "Make the circle round again" : "Make the circles round again" },
     text: { key: "letters", label: () => "Turn the text into lines" },
+    frame: { key: "frame", label: () => "Take out the rectangle round the parts" },
     units: { key: "state", label: () => "State the units as", field: "unit" },
   };
   function fixes() {
@@ -347,7 +348,7 @@
       let field = null;
       if (x.field === "gap") { field = make("input", { className: "gn-small", value: num(doc.gap), inputMode: "decimal", ariaLabel: "Largest gap to close, " + u() }); field.onchange = () => { const v = typed(field.value); if (v !== null && v >= 0) { doc.gap = toMm(v); reset(); } else field.value = num(doc.gap); }; field = make("span", {}, field, " " + u()); }
       if (x.field === "unit") { field = make("select", { ariaLabel: "Units" }, ...[["1", "millimetres"], ["25.4", "inches"], ["10", "centimetres"], ["1000", "metres"]].map(([value, t]) => new Option(t, value, false, +value === r.check.unit_mm))); field.onchange = () => { doc.unit = +field.value; reset(); }; }
-      add(x.key, x.label(f), true, field);
+      add(x.key, x.label(f), f.level !== "note", field);
     }
     if (doc.gap === 0 && !rows.has("gaps")) doc.gap = 2;
     const needed = rows.size > 0;

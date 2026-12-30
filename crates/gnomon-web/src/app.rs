@@ -205,6 +205,7 @@ impl App {
             rounds: a.on("rounds"),
             arcs: if a.on("arcs") { a.num("within").unwrap_or(0.02).clamp(1e-4, 10.0) } else { 0.0 },
             letters: a.on("letters"),
+            frame: a.on("frame"),
             drop_notes: a.on("drop"),
             unit: None,
         };
@@ -427,7 +428,7 @@ impl App {
         } else {
             let mut rest = c.clone();
             rest.leave_out(&self.picked);
-            d = repair(&self.s.dwg, &rest, &self.opts, &Repair { gaps: 0.0, doubles: false, specks: false, rounds: false, ..Repair::default() });
+            d = repair(&self.s.dwg, &rest, &self.opts, &Repair { gaps: 0.0, doubles: false, specks: false, rounds: false, frame: false, ..Repair::default() });
             if !c.unit_stated {
                 d.header.insunits = self.s.dwg.header.insunits;
             }

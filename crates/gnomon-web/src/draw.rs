@@ -97,7 +97,13 @@ impl Stream {
         }
     }
     pub fn poly(&mut self, p: &Polyline2) {
-        p.segs().for_each(|s| self.seg(&s));
+        for (i, s) in p.segs().enumerate() {
+            if i > 0 {
+                // One outline, whatever the last digits of its joints say.
+                self.pen = Some(s.start());
+            }
+            self.seg(&s);
+        }
         self.end();
     }
     /// The origin as two 64-bit numbers, then the operations.
@@ -116,7 +122,7 @@ pub fn drawing(c: &Check, others: &[(Entity, gnomon::check::Role)], extent: Bbox
     let size = extent.diag().max(1e-9);
     let mut s = Stream::new(if extent.is_empty() { Vec2::ZERO } else { extent.center() }, size * 1e-5);
     s.group(Group::Material);
-    for l in &c.loops {
+    for l in c.loops.iter().filter(|l| !(l.depth == 0 && c.frame == Some(l.bbox))) {
         s.poly(&l.poly);
     }
     let mut kind = vec![Group::Open; c.pieces.len()];

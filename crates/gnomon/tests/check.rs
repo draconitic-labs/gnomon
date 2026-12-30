@@ -130,3 +130,32 @@ fn text_on_a_cut_layer_can_become_lines() {
     assert!(!kinds(&c).contains(&"text"));
     assert!(c.len > 590.0);
 }
+
+#[test]
+fn a_sheet_edge_is_told_from_a_part() {
+    let mut s = gnomon::cmd::Session::new(Drawing::new());
+    // Two drilled plates on a drawn sheet.
+    s.execute("RECTANG F 0 0,0 300,200\nRECTANG F 5 10,10 110,70\nCIRCLE 20,20 3\nCIRCLE 100,60 3\nRECTANG F 5 120,10 220,70\nCIRCLE 130,20 3\nCIRCLE 210,60 3").unwrap();
+    let o = Options::default();
+    let c = Check::new(&s.dwg, &o);
+    assert_eq!(kinds(&c), ["frame"]);
+    assert_eq!((c.parts, c.holes, c.pierces), (2, 4, 7));
+    let c = Check::new(&repair(&s.dwg, &c, &o, &Repair { frame: true, ..Repair::default() }), &o);
+    assert!(c.findings.is_empty());
+    assert_eq!((c.parts, c.holes, c.pierces), (2, 4, 6));
+    // A sign with two O's in it is one part whose middles fall out.
+    let mut s = gnomon::cmd::Session::new(Drawing::new());
+    s.execute("RECTANG F 0 0,0 100,50\nCIRCLE 25,25 15\nCIRCLE 25,25 8\nCIRCLE 70,25 15\nCIRCLE 70,25 8").unwrap();
+    assert_eq!(kinds(&Check::new(&s.dwg, &o)), ["island"]);
+}
+
+#[test]
+fn a_line_that_ends_on_one_and_is_met_by_others_keeps_its_ends() {
+    let mut s = gnomon::cmd::Session::new(Drawing::new());
+    // A frame with a title block: the block's top line ends on the frame and has two uprights on it.
+    s.execute("LINE 0,0 400,0 400,280 0,280 C\nLINE 200,0 200,50 400,50 \nLINE 200,20 400,20 \nLINE 320,0 320,20 \nLINE 360,0 360,20 ").unwrap();
+    let c = Check::new(&s.dwg, &Options::default());
+    let area = c.loops.iter().map(|l| l.area).fold(0.0, f64::max);
+    assert!((area - 400.0 * 280.0).abs() < 1e-6, "{area}");
+    assert_eq!(kinds(&c), ["branch"]);
+}
