@@ -82,7 +82,7 @@ impl App {
             12 => self.pick(&a),
             13 => self.erase(),
             14 => self.dimension(&a),
-            15 => self.fresh(),
+            15 => self.fresh(&a),
             16 => self.tiles(&a),
             17 => self.resize(&a),
             _ => Err("unknown request".into()),
@@ -111,9 +111,11 @@ impl App {
         self.report()
     }
 
-    fn fresh(&mut self) -> Answer {
+    fn fresh(&mut self, a: &Args) -> Answer {
         (self.mended, self.skipped, self.version) = (vec![], vec![], String::new());
-        self.start(Drawing::new());
+        let mut d = Drawing::new();
+        d.header.insunits = if a.on("inch") { 1 } else { 4 };
+        self.start(d);
         self.report()
     }
 
@@ -151,12 +153,24 @@ impl App {
         self.check = None;
         self.picked.clear();
         let inch = self.inch;
-        let check = self.look().json(inch);
+        let c = self.look();
+        let check = c.json(inch);
+        let curves = c.pieces.iter().filter(|p| matches!(p.curve, Curve2::Spline(_) | Curve2::Ellipse(_))).count();
+        // Separate entities among the cuts, which joining would bring down to one a path.
+        let mut handles: Vec<Handle> = c.pieces.iter().map(|p| p.handle).collect();
+        handles.sort_unstable();
+        handles.dedup();
+        let loose = handles.len();
+        let mut b = c.bbox;
+        if b.is_empty() {
+            b = self.s.dwg.extents();
+        }
+        let extent = if b.is_empty() { "null".into() } else { format!("[{},{},{},{}]", b.min.x, b.min.y, b.max.x, b.max.y) };
         let log: Vec<String> = std::mem::take(&mut self.s.log).iter().map(|l| quote(l)).collect();
         let mended: Vec<String> = self.mended.iter().take(20).map(|(l, m)| format!("[{l},{}]", quote(m))).collect();
         let skipped: Vec<String> = self.skipped.iter().map(|(k, n)| format!("[{},{n}]", quote(k))).collect();
         Ok(format!(
-            "{{\"check\":{check},\"inch\":{},\"version\":{},\"entities\":{},\"undo\":{},\"redo\":{},\"mended\":[{}],\"mended_count\":{},\"skipped\":[{}],\"log\":[{}]}}",
+            "{{\"check\":{check},\"inch\":{},\"version\":{},\"extent\":{extent},\"curves\":{curves},\"loose\":{loose},\"entities\":{},\"undo\":{},\"redo\":{},\"mended\":[{}],\"mended_count\":{},\"skipped\":[{}],\"log\":[{}]}}",
             self.inch,
             quote(&self.version),
             self.s.dwg.entities.len(),
@@ -187,7 +201,7 @@ impl App {
             gaps: if a.on("gaps") { self.opts.gap } else { 0.0 },
             doubles: a.on("doubles"),
             specks: a.on("specks"),
-            join: true,
+            join: a.on("join"),
             rounds: a.on("rounds"),
             arcs: if a.on("arcs") { a.num("within").unwrap_or(0.02).clamp(1e-4, 10.0) } else { 0.0 },
             letters: a.on("letters"),
@@ -304,32 +318,33 @@ impl App {
         let p = v2(a.num("x").unwrap_or(0.0), a.num("y").unwrap_or(0.0));
         let r = a.num("r").unwrap_or(1.0);
         let c = self.look();
-        let mut best: Option<(f64, Vec2, &str, f64)> = None;
-        let mut try_at = |q: Vec2, kind: &'static str, handicap: f64, radius: f64| {
+        let mut best: Option<(f64, Vec2, &str, Option<Arc2>)> = None;
+        let mut try_at = |q: Vec2, kind: &'static str, handicap: f64, round: Option<Arc2>| {
             let d = q.dist(p);
             if d <= r && best.is_none_or(|b| d + handicap * r < b.0) {
-                best = Some((d + handicap * r, q, kind, radius));
+                best = Some((d + handicap * r, q, kind, round));
             }
         };
         for x in c.pieces.iter().map(|x| &x.curve).chain(c.marks.iter().map(|m| &m.0)).chain(&c.notes) {
             let round = if let Curve2::Arc(a) = x { Some(*a) } else { None };
             if let Some(a) = round {
-                try_at(a.c, "centre", 0.0, a.r);
+                try_at(a.c, "centre", 0.0, round);
             }
             if !x.bbox().expand(r).contains(p) {
                 continue;
             }
             let full = round.is_some_and(|a| a.is_full());
             if !full {
-                try_at(x.start(), "end", 0.0, 0.0);
-                try_at(x.end(), "end", 0.0, 0.0);
-                x.midpoints().iter().for_each(|m| try_at(*m, "middle", 0.1, 0.0));
+                try_at(x.start(), "end", 0.0, None);
+                try_at(x.end(), "end", 0.0, None);
+                x.midpoints().iter().for_each(|m| try_at(*m, "middle", 0.1, None));
             }
             let near = x.closest(p).1;
-            try_at(near, "on line", 0.8, round.map_or(0.0, |a| a.r));
+            try_at(near, "on line", 0.8, round);
         }
         Ok(match best {
-            Some((_, q, kind, rad)) => format!("{{\"x\":{},\"y\":{},\"kind\":\"{kind}\",\"r\":{rad}}}", q.x, q.y),
+            Some((_, q, kind, Some(a))) => format!("{{\"x\":{},\"y\":{},\"kind\":\"{kind}\",\"r\":{},\"cx\":{},\"cy\":{}}}", q.x, q.y, a.r, a.c.x, a.c.y),
+            Some((_, q, kind, None)) => format!("{{\"x\":{},\"y\":{},\"kind\":\"{kind}\",\"r\":0}}", q.x, q.y),
             None => "null".into(),
         }
         .into_bytes())
