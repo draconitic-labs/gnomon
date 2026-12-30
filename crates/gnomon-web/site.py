@@ -13,7 +13,7 @@ SITE = "https://draconitic.com/gnomon/"
 part = lambda name: re.search(rf"<!-- partial:{name}:start -->.*?<!-- partial:{name}:end -->", shell, re.S).group(0)
 header, footer = part("header").replace(' aria-current="page"', ""), part("footer")
 styles = re.search(r'<link rel="stylesheet" href="(/styles[^"]+)">', shell).group(1)
-scripts = "\n".join("  " + m for m in re.findall(r'<script[^>]*src="(?!/product-finder)[^"]+"[^>]*></script>', shell))
+scripts = "\n".join("  " + m for m in re.findall(r'<script[^>]*src="(?!/product-finder)[^"]+"[^>]*></script[^>]*>', shell))
 tool = (page / "tool.html").read_text()
 v = hashlib.sha256(b"".join((page / f).read_bytes() for f in ("app.js", "worker.js", "gnomon.css", "gnomon.wasm"))).hexdigest()[:10]
 
