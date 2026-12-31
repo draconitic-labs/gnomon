@@ -17,8 +17,6 @@ jobs:
         include:
           - { os: ubuntu-24.04, label: linux-x86_64, target: x86_64-unknown-linux-musl }
           - { os: ubuntu-24.04-arm, label: linux-arm64, target: aarch64-unknown-linux-musl }
-          - { os: macos-15-intel, label: macos-arm64, target: aarch64-apple-darwin } # built on Intel, which can't run it
-          - { os: macos-15-intel, label: macos-x86_64, target: x86_64-apple-darwin }
           - { os: windows-2025, label: windows-x86_64, target: x86_64-pc-windows-msvc }
     defaults:
       run:
@@ -34,7 +32,6 @@ jobs:
           targets: ${{ matrix.target }}
       - run: cargo build --release --locked -p gnomon --target ${{ matrix.target }}
       - name: Repair a file with a gap
-        if: matrix.label != 'macos-arm64'
         run: |
           bin=target/${{ matrix.target }}/release/gnomon
           $bin check crates/gnomon/tests/parts/17-small-gap.dxf --fix mended.dxf || true
@@ -98,3 +95,38 @@ jobs:
           cp out/server.json .
           ./mcp-publisher login github-oidc
           ./mcp-publisher publish
+
+  # Mac machines can be hours away, so these two join the release when they are ready.
+  # The Apple silicon one is built on Intel, which can't run it.
+  mac:
+    needs: package
+    runs-on: macos-15-intel
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: x86_64-apple-darwin, aarch64-apple-darwin
+      - run: cargo build --release --locked -p gnomon --target x86_64-apple-darwin --target aarch64-apple-darwin
+      - name: Repair a file with a gap
+        run: |
+          bin=target/x86_64-apple-darwin/release/gnomon
+          $bin check crates/gnomon/tests/parts/17-small-gap.dxf --fix mended.dxf || true
+          $bin check mended.dxf
+      - name: Package
+        run: |
+          for a in x86_64 aarch64; do
+            mkdir out-$a
+            cp target/$a-apple-darwin/release/gnomon README.md LICENSE out-$a/
+            tar -czf gnomon-macos-${a/aarch64/arm64}.tar.gz -C out-$a gnomon README.md LICENSE
+          done
+          tar -tzf gnomon-macos-arm64.tar.gz
+          codesign -dv target/aarch64-apple-darwin/release/gnomon
+      - if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$GITHUB_REF_NAME" gnomon-macos-*.tar.gz --clobber
